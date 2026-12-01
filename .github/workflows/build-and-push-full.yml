@@ -4,22 +4,22 @@ on:
     branches: ["main"]
   workflow_dispatch:
 
+# One build at a time: runs share the layer cache in /var/tmp.
+concurrency:
+  group: krinfo-full-image
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build Docker Image (Models and Voices)
     runs-on: self-hosted
     steps:
-      # Only remove dangling (untagged) images so that Docker and BuildKit
-      # keep their layer caches intact between runs.
-      - name: Clean up Docker Resources
-        run: |
-          docker image prune -f || true
-          docker images ${{ secrets.REGISTRY }}/${{ secrets.NAMESPACE }}/krinfo \
-            --format "{{.ID}} {{.CreatedAt}}" \
-            | sort -k2 -r \
-            | tail -n +2 \
-            | awk '{print $1}' \
-            | xargs -r docker rmi -f || true
+      # A failed or cancelled run can leave a partial export behind; the next export
+      # would add to it and its stale blobs would never go away. Docker itself
+      # (images, volumes, leftover builders) is cleaned by the runner's job hook
+      # (sprk-forge docs/self-hosted-runners.md#disk-space).
+      - name: Remove a partial layer cache
+        run: rm -rf /var/tmp/.buildx-cache-new
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -42,9 +42,12 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Assets cache version: ${MODELS_HASH:0:8}-${AUDIO_HASH:0:8}"
 
+      # A new builder each run, removed in the post step; its internal cache would be
+      # lost with it, so the layers are cached in /var/tmp instead.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
         with:
+          cleanup: true
           driver-opts: image=moby/buildkit:latest
           buildkitd-flags: --allow-insecure-entitlement security.insecure
           buildkitd-config-inline: |
@@ -74,18 +77,18 @@ jobs:
           load: false
           provenance: false
           sbom: false
-          # Reuse existing builder instead of recreating each run
-          append: false
-          use: true
-          install: false
-          endpoint: krinfo-builder
 
       - name: Update Portainer Stack
         run: curl -X POST ${{ secrets.PORTAINER_WEBHOOK_URL }}
 
-      # Atomically replace the old cache directory with the new one so that
-      # stale blobs from previous builds do not accumulate.
+      # Replace the old cache directory with the new one so that stale blobs from
+      # previous builds do not accumulate.
       - name: Move cache
         run: |
           rm -rf /var/tmp/.buildx-cache
           mv /var/tmp/.buildx-cache-new /var/tmp/.buildx-cache
+
+      # Keep the last good cache; drop what a failed or cancelled build exported.
+      - name: Remove the partial layer cache
+        if: ${{ !success() }}
+        run: rm -rf /var/tmp/.buildx-cache-new
