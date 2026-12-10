@@ -295,6 +295,7 @@
   "uiCostume": "时装",
   "uiDataFromClosedBetaTestPhase2": "封闭测试第二阶段的数据。",
   "uiDataFromClosedBetaTestPhase1": "封闭测试第一阶段的数据。",
+  "uiDataFromSoftLaunch": "试运营（Soft Launch）的数据。",
   "uiDataFromContentCreatorCbt": "内容创作者封闭测试的数据。",
   "uiCostumesModelsVoicesUseLegacy": "时装、模型和语音使用 Legacy 数据。",
   "uiDataBeforeDoomsdayPatch": "Doomsday 补丁之前的数据。",
