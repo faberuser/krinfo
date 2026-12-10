@@ -14,7 +14,7 @@ A web application that provides a number of data from the mobile game King's Rai
 - **News Feed**: Catch up with the latest King's Raid news via Steam RSS.
 - **Languages**: Switch the interface and available game translations.
 
-_Data being used includes before doomsday (Vespa) and distributed by Masangsoft (currently 3 CBTs)._
+_Data being used includes before doomsday (Vespa) and distributed by Masangsoft (3 CBTs and the Soft Launch)._
 
 ## Getting Started
 
