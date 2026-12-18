@@ -7,6 +7,8 @@ const isStaticExport = process.env.NEXT_STATIC_EXPORT === "true"
 const nextConfig: NextConfig = {
 	output: isStaticExport ? "export" : undefined,
 	basePath: basePath || undefined,
+	// Native SQLite module for the balance board.
+	serverExternalPackages: ["libsql"],
 	experimental: {
 		agentUpgrade: "security",
 	},

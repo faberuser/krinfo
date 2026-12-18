@@ -5,6 +5,17 @@ services:
         environment:
             - NEXT_PUBLIC_ENABLE_MODELS_VOICES=${NEXT_PUBLIC_ENABLE_MODELS_VOICES:-false}
             - STEAM_NEWS_PROXY=${STEAM_NEWS_PROXY:-}
+            - BALANCE_SITE_URL=${BALANCE_SITE_URL:-}
+            - BALANCE_DISCORD_CLIENT_ID=${BALANCE_DISCORD_CLIENT_ID:-}
+            - BALANCE_DISCORD_CLIENT_SECRET=${BALANCE_DISCORD_CLIENT_SECRET:-}
+            - BALANCE_OWNER_IDS=${BALANCE_OWNER_IDS:-}
+            - BALANCE_BOT_KEY=${BALANCE_BOT_KEY:-}
+        volumes:
+            # Balance board database and its daily backups.
+            - balance-data:/usr/src/app/data
         ports:
             - ${DOCKER_PORT:-3000}:3000
         restart: unless-stopped
+
+volumes:
+    balance-data:

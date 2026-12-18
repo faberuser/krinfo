@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
+    "test:balance": "bun test tests/balance.test.ts",
     "test:stats": "bun test tests/stats.test.ts",
     "test:localization": "bun test tests/localization.test.ts tests/entity-identity.test.ts"
   },
@@ -37,6 +38,7 @@
     "fuse.js": "^7.3.0",
     "gif.js": "^0.2.0",
     "jszip": "^3.10.1",
+    "libsql": "^0.5.29",
     "lucide-react": "^1.16.0",
     "next": "16.4.6",
     "next-intl": "^4.14.9",
