@@ -2,6 +2,8 @@
 out
 node_modules
 .git
+.env*
+data
 # Dockerfile clones these in dedicated stages; do not upload local copies.
 public/kingsraid-data
 public/kingsraid-models

@@ -42,6 +42,9 @@ jobs:
       - name: Temporarily move API routes (not supported in static export)
         run: mv app/api ../api-temp || true
 
+      - name: Temporarily remove the balance board (needs a server and sign-in)
+        run: mv app/balance ../balance-temp
+
       - name: Temporarily remove intercepting routes (not supported in static export)
         run: |
           for dir in app/artifacts app/heroes app/bosses app/team-builder; do
@@ -54,6 +57,10 @@ jobs:
 
       - name: Restore API routes
         run: mv ../api-temp app/api || true
+        if: always()
+
+      - name: Restore the balance board
+        run: mv ../balance-temp app/balance || true
         if: always()
 
       - name: Restore intercepting routes

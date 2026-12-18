@@ -171,6 +171,55 @@ proxy URL; the proxy must be reachable from inside the container.
 Static exports such as GitHub Pages keep the original Steam image URLs because
 they have no server to run this endpoint.
 
+## Balance Board
+
+A private page at `/balance` where the sprk team proposes, approves and tracks balance changes. It isn't linked in the menu and
+answers 404 until all its settings below are set. It needs a server, so the GitHub Pages export leaves it out.
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), open an application (the bot's works), then
+   **OAuth2**. Add the redirect `https://<your site>/api/balance/callback` and copy the client ID and client secret.
+2. Set these in `.env` or the Portainer stack, then recreate the container:
+
+```dotenv
+BALANCE_SITE_URL=https://krinfo.net
+BALANCE_DISCORD_CLIENT_ID=
+BALANCE_DISCORD_CLIENT_SECRET=
+BALANCE_OWNER_IDS=
+```
+
+`BALANCE_SITE_URL` must be the address people use, because Discord returns them there. `BALANCE_OWNER_IDS` is a comma-separated
+list of Discord user IDs. Everything else is set by owners on the **Members** page and applies without a restart:
+
+- **Who can sign in**: the ID of the Discord server whose members may sign in. Until it is set, only owners can.
+- **Access requests**: new people appear here after signing in. Add them as a member or approver, or decline them.
+- **Approvals needed**: how many approvals a change needs.
+- **Discord posts**: the channel where epis-bot posts, and who it may ping (below).
+
+On the board, tick several changes to approve them, copy them to implement, say they work in test or mark them on a server in one
+go. Each change moves on its own, so the others can wait.
+
+**Copy link** on a change copies its address. Whoever opens it must sign in and be on the team, and lands on that page
+afterwards.
+
+### Discord posts
+
+[epis-bot](https://github.com/faberuser/epis-bot) can post new changes, change requests, approvals and server updates in a
+channel, with buttons to vote. Votes follow the same rules as on the website. To connect it:
+
+1. Make a key with `openssl rand -hex 32`. Set it as `BALANCE_BOT_KEY` for this site **and** the bot, and set the bot's
+   `BALANCE_URL` to this site's address. Whoever has the key can act as anyone on the team, so keep it secret.
+2. Recreate both containers.
+3. On **Members**, enter the channel's ID under **Discord posts**. Pick a private channel: everyone who can see it can read the
+   changes. The bot needs View Channel, Send Messages and Embed Links there.
+
+The bot posts about 10 to 25 seconds after the last change, so that several changes become one post, and keeps its posts up to
+date for 30 days.
+
+Data is kept in `data/balance.sqlite3` (the `balance-data` volume in Docker; `BALANCE_DB_PATH` overrides the path). A copy is made
+in `data/backups` before each day's first change, and the last 14 are kept. They are on the same disk, so also copy them elsewhere.
+
+Run its tests with `bun run test:balance`.
+
 ## Environment Variables
 
 Create a `.env` file for local usage. See `.env.example` for all available options.

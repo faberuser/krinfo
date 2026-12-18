@@ -1,0 +1,413 @@
+import { beforeEach, describe, expect, test } from "bun:test"
+import { handleBot, type BotPost } from "@/lib/balance/bot"
+import { lineDiff, type BotMessage } from "@/lib/balance/notices"
+import { parseProposals, targetKey, type KnownNames } from "@/lib/balance/parse"
+import { returnPath, withReturn } from "@/lib/balance/return-path"
+import { BalanceStore } from "@/lib/balance/store"
+
+const known: KnownNames = { hero: ["Theo", "Jane", "Isolet", "Apocalypsion"], boss: ["Lakreil", "Apocalypsion"] }
+
+describe("parseProposals", () => {
+	test("reads name and code block pairs", () => {
+		const { entries, ignored } = parseProposals(
+			"Round 3\nIsolet\n```\nS2D: CD +4\n\nA2: 35% -> 20%\n```\n\ntheo \n```S2: 40% -> 30%```\nLakreil (GC BOSS ONLY)\n```\nHP: 600T\n```\nthanks all",
+			known,
+		)
+		expect(entries).toEqual([
+			{ kind: "hero", name: "Isolet", note: "", body: "S2D: CD +4\n\nA2: 35% -> 20%" },
+			{ kind: "hero", name: "Theo", note: "", body: "S2: 40% -> 30%" },
+			{ kind: "boss", name: "Lakreil", note: "GC BOSS ONLY", body: "HP: 600T" },
+		])
+		expect(ignored).toEqual(["Round 3", "thanks all"])
+	})
+
+	test("splits on known names when the code fences are missing", () => {
+		const { entries, ignored } = parseProposals("Round 3\nTheo\nS2: 30%\n\nS4: Jane bonus\nJane\nS4: 100", known)
+		expect(entries.map((entry) => [entry.name, entry.body])).toEqual([
+			["Theo", "S2: 30%\n\nS4: Jane bonus"],
+			["Jane", "S4: 100"],
+		])
+		expect(ignored).toEqual(["Round 3"])
+	})
+
+	test("tells a hero from the boss of the same name", () => {
+		const text = "Apocalypsion\n```a```\nApocalypsion (boss)\n```b```\nTypo\n```c```"
+		expect(parseProposals(text, known).entries.map((entry) => entry.kind)).toEqual(["hero", "boss", "other"])
+		expect(targetKey("hero", "Dark Lord Kasel")).toBe("dark-lord-kasel")
+		expect(targetKey("boss", "Apocalypsion")).toBe("boss-apocalypsion")
+	})
+})
+
+describe("returnPath", () => {
+	test("keeps pages of the board", () => {
+		for (const path of ["/balance", "/balance/p/theo", "/balance?show=mine&kind=hero", "/balance?show=approved"])
+			expect(returnPath(path)).toBe(path)
+		const path = "/balance/p/%C3%A9a%3Fb"
+		expect(withReturn("/balance/login", "/balance")).toBe("/balance/login")
+		const login = new URL(withReturn("/balance/login?failed=server", path), "http://localhost")
+		expect(returnPath(login.searchParams.get("to"))).toBe(path)
+	})
+
+	test("never leaves the board or loops back to sign-in", () => {
+		for (const path of [
+			null,
+			["/balance/new"],
+			"",
+			"https://evil.example/balance/p/theo",
+			"//evil.example/balance",
+			"/\\evil.example/balance",
+			"/balance.evil.example",
+			"/balance/../api/balance/login",
+			"/balance/login?to=/balance/login",
+			"javascript:alert(1)",
+			`/balance/${"a".repeat(1000)}`,
+		])
+			expect(returnPath(path)).toBe("/balance")
+	})
+})
+
+describe("BalanceStore", () => {
+	let store: BalanceStore
+	const theo = (body = "S2: 40% -> 30%", expected = 0) => ({
+		kind: "hero" as const,
+		name: "Theo",
+		note: "",
+		body,
+		expected,
+	})
+	const r = (number: number) => [{ key: "theo", number }]
+
+	beforeEach(() => {
+		store = new BalanceStore(":memory:", new Set(["1"]))
+		for (const [id, name] of [
+			["1", "owner"],
+			["2", "ann"],
+			["3", "bob"],
+			["4", "cat"],
+			["5", "stranger"],
+		])
+			store.signIn({ id, username: name, name })
+		store.setRole("1", "2", "approver")
+		store.setRole("1", "3", "approver")
+		store.setRole("1", "4", "member")
+	})
+
+	test("people without a role can do nothing", () => {
+		expect(() => store.propose("5", [theo()])).toThrow("access")
+		expect(() => store.setRole("5", "5", "approver")).toThrow("access")
+		expect(() => store.setRole("2", "5", "member")).toThrow("permission")
+		expect(() => store.setRequiredApprovals("2", 1)).toThrow("permission")
+		expect(store.people("1").requests.map((user) => user.id)).toEqual(["5"])
+	})
+
+	test("declined and removed people stop being requests until they are added", () => {
+		store.setRole("1", "5", null)
+		store.signIn({ id: "5", username: "stranger", name: "stranger" })
+		store.setRole("1", "4", null)
+		expect(store.people("1").requests).toEqual([])
+		expect(
+			store
+				.people("1")
+				.declined.map((user) => user.id)
+				.sort(),
+		).toEqual(["4", "5"])
+		store.setRole("1", "5", "member")
+		expect(store.people("1").team.find((user) => user.id === "5")).toMatchObject({
+			role: "member",
+			declined: false,
+		})
+	})
+
+	test("only owners choose the sign-in server", () => {
+		expect(store.signInServer()).toBeNull()
+		expect(() => store.setSignInServer("2", "123456789012345678")).toThrow("permission")
+		expect(() => store.setSignInServer("1", "my server")).toThrow("17 to 20")
+		store.setSignInServer("1", " 123456789012345678 ")
+		expect(store.signInServer()).toBe("123456789012345678")
+	})
+
+	test("sessions follow role changes and end on sign-out", () => {
+		const token = store.signIn({ id: "2", username: "ann", name: "Ann" })
+		expect(store.sessionUser(token)).toMatchObject({ name: "Ann", role: "approver" })
+		store.setRole("1", "2", null)
+		expect(store.sessionUser(token)?.role).toBeNull()
+		store.signOut(token)
+		expect(store.sessionUser(token)).toBeNull()
+		expect(store.sessionUser("made-up")).toBeNull()
+	})
+
+	test("two approvers approve, not members and not the author", () => {
+		store.propose("2", [theo()])
+		expect(() => store.vote("4", r(1), "approve")).toThrow("permission")
+		expect(() => store.vote("2", r(1), "approve")).toThrow("someone else")
+		store.vote("3", r(1), "approve")
+		store.vote("3", r(1), "approve")
+		expect(store.target("theo")?.stage).toBe("review")
+		store.vote("1", r(1), "approve")
+		expect(store.target("theo")?.stage).toBe("approved")
+	})
+
+	test("a new revision needs approval again, and stale votes are refused", () => {
+		store.propose("4", [theo()])
+		store.vote("2", r(1), "approve")
+		store.vote("3", r(1), "approve")
+		store.revise("4", r(1)[0], "S2: 40% -> 35%", "")
+		expect(store.target("theo")).toMatchObject({ number: 2, stage: "review", votes: [] })
+		expect(() => store.vote("2", r(1), "approve")).toThrow("now at r2")
+		expect(() => store.deploy("1", r(2), "test")).toThrow("isn't approved")
+	})
+
+	test("a change request blocks and reopens", () => {
+		store.propose("4", [theo()])
+		store.vote("2", r(1), "approve")
+		store.vote("3", r(1), "approve")
+		store.vote("1", r(1), "changes", "Too strong in Guild Conquest")
+		expect(store.events("theo").find((event) => event.kind === "changes")?.detail).toBe(
+			"Too strong in Guild Conquest",
+		)
+		expect(store.target("theo")?.stage).toBe("review")
+		store.vote("1", r(1), "approve")
+		expect(store.target("theo")?.stage).toBe("approved")
+	})
+
+	test("a removed approver's vote stops counting; lowering the number approves", () => {
+		store.propose("4", [theo()])
+		store.vote("2", r(1), "approve")
+		store.setRole("1", "2", "member")
+		store.vote("3", r(1), "approve")
+		expect(store.target("theo")?.stage).toBe("review")
+		store.setRequiredApprovals("1", 1)
+		expect(store.target("theo")?.stage).toBe("approved")
+		expect(() => store.setRequiredApprovals("1", 0)).toThrow()
+	})
+
+	test("only an owner overrides, despite objections and on their own revision", () => {
+		store.propose("1", [theo()])
+		store.vote("2", r(1), "changes", "Too strong")
+		expect(() => store.override("3", r(1))).toThrow("permission")
+		store.override("1", r(1))
+		expect(store.target("theo")).toMatchObject({ stage: "approved", overriddenBy: "owner" })
+		expect(() => store.vote("3", r(1), "changes")).toThrow("as owner")
+		expect(() => store.override("1", r(1))).toThrow("no longer")
+		store.deploy("1", r(1), "test")
+		store.revise("4", r(1)[0], "S2: 38%", "")
+		expect(store.target("theo")).toMatchObject({ number: 2, stage: "review", overriddenBy: null })
+	})
+
+	test("servers keep their own revision and undo restores the previous one", () => {
+		store.setRequiredApprovals("1", 1)
+		store.propose("4", [theo()])
+		store.vote("2", r(1), "approve")
+		expect(() => store.vote("4", r(1), "pass")).toThrow("test server")
+		expect(() => store.deploy("2", r(1), "test")).toThrow("permission")
+		store.deploy("1", r(1), "test")
+		store.deploy("1", r(1), "live")
+		store.vote("4", r(1), "fail")
+		store.propose("4", [theo("S2: 35%", 1)])
+		store.vote("2", r(2), "approve")
+		store.deploy("1", r(2), "test")
+		expect(store.target("theo")).toMatchObject({
+			stage: "test",
+			environments: { test: 2, staging: null, live: 1 },
+		})
+		store.undeploy("1", r(2)[0], "test")
+		expect(store.target("theo")).toMatchObject({ stage: "approved", environments: { test: 1 } })
+	})
+
+	test("a failed submission saves nothing", () => {
+		expect(() => store.propose("4", [theo(), theo()])).toThrow("twice")
+		expect(() => store.propose("4", [theo("x", 3)])).toThrow("changed while")
+		expect(store.targets()).toEqual([])
+		expect(store.targets()).toEqual([])
+	})
+
+	test("only the author or an owner closes a revision", () => {
+		store.propose("4", [theo()])
+		expect(() => store.closeRevision("2", r(1)[0])).toThrow("author")
+		store.closeRevision("4", r(1)[0])
+		expect(store.target("theo")?.stage).toBe("closed")
+		expect(() => store.vote("2", r(1), "approve")).toThrow("no longer")
+	})
+
+	describe("Discord bot", () => {
+		const CHANNEL = "123456789012345678"
+		const hero = (name: string, body = "S2: 1", expected = 0) => ({
+			kind: "hero" as const,
+			name,
+			note: "",
+			body,
+			expected,
+		})
+		/** Let the pause after the last change pass, then ask for posts. */
+		const poll = () => {
+			const real = Date.now
+			Date.now = () => real() + 11_000
+			try {
+				return (handleBot(store, "https://x.test", { type: "poll" }) as { posts: BotPost[] }).posts
+			} finally {
+				Date.now = real
+			}
+		}
+		const deliver = () => {
+			const posts = poll()
+			for (const { id, channelId, messageId, shown } of posts)
+				handleBot(store, "https://x.test", {
+					type: "posted",
+					id,
+					channelId,
+					messageId: messageId ?? `m${id}`,
+					shown,
+				})
+			return posts
+		}
+		const press = (userId: string, id: string, extra = {}) =>
+			(handleBot(store, "https://x.test", { type: "press", userId, id, ...extra }) as { message: BotMessage })
+				.message
+		const text = (message: BotMessage) => JSON.stringify(message)
+
+		beforeEach(() => {
+			store.propose("4", [hero("Kasel")])
+			store.setNoticeChannel("1", CHANNEL)
+			expect(deliver().map((post) => post.message.embed?.title)).toEqual(["Balance updates will be posted here"])
+		})
+
+		test("only owners set it up, and nothing is posted while it is off", () => {
+			expect(() => store.setNoticeChannel("2", CHANNEL)).toThrow("permission")
+			expect(() => store.setNoticeChannel("1", "#general")).toThrow("17 to 20")
+			expect(() => store.setPings("2", "3", false)).toThrow("permission")
+			store.setNoticeChannel("1", "")
+			store.propose("4", [theo()])
+			expect(poll()).toEqual([])
+			store.setNoticeChannel("1", CHANNEL)
+			expect(poll().map((post) => post.message.embed?.title)).toEqual(["Balance updates will be posted here"])
+		})
+
+		test("changes proposed together are one post that pings the reviewers, and waits for a pause", () => {
+			store.setPings("1", "1", false)
+			store.propose("2", [theo(), hero("Jane")])
+			expect(handleBot(store, "https://x.test", { type: "poll" })).toEqual({ channelId: CHANNEL, posts: [] })
+			const posts = deliver()
+			expect(posts).toHaveLength(1)
+			// Not the author, the member, or the owner with pings off.
+			expect(posts[0].message).toMatchObject({ content: "<@3>", pings: ["3"] })
+			expect(posts[0].message.embed?.title).toBe("2 changes to review")
+			expect(deliver()).toEqual([])
+		})
+
+		test("votes update the post, and approval pings the owner once", () => {
+			store.propose("4", [theo()])
+			const [post] = deliver()
+			expect(text(press("2", "approve:theo:1"))).toContain("Needs 1 more approval")
+			const [update] = deliver()
+			expect(update).toMatchObject({ id: post.id, messageId: `m${post.id}` })
+			expect(update.message.embed?.description).toContain("Approved by ann")
+			store.vote("3", r(1), "approve")
+			const posts = deliver()
+			expect(posts.map((entry) => [entry.message.embed?.title, entry.message.content])).toEqual([
+				["Ready to implement: Theo r1", "<@1>"],
+				["New change to review: Theo r1", post.message.content],
+			])
+			expect(text(posts[1].message)).not.toContain("approve:")
+		})
+
+		test("a change request pings the author with the reason", () => {
+			store.propose("4", [theo()])
+			deliver()
+			press("2", "changes:theo:1", { reason: "Too ```strong```" })
+			const post = deliver().find((entry) => entry.message.embed?.title?.includes("asked for changes"))!
+			expect(post.message.pings).toEqual(["4"])
+			expect(post.message.embed?.description).toContain("strong")
+			expect(post.message.embed?.description?.match(/```/g)).toHaveLength(2)
+			store.revise("4", r(1)[0], "S2: 35%", "")
+			const next = deliver()
+			expect(next[0].message.embed?.title).toBe("New revision to review: Theo r2")
+			expect(next[0].message.pings.sort()).toEqual(["1", "2", "3"])
+			expect(text(next.at(-1)!.message)).toContain("Replaced by r2")
+		})
+
+		test("pressing a button follows the website's rules", () => {
+			store.propose("2", [theo()])
+			expect(text(press("5", "approve:theo:1"))).toContain("not on the balance team")
+			expect(text(press("4", "approve:theo:1"))).toContain("permission")
+			expect(text(press("2", "approve:theo:1"))).toContain("someone else")
+			store.revise("2", r(1)[0], "S2: 35%", "")
+			expect(text(press("3", "approve:theo:1"))).toContain("now at r2")
+			expect(text(press("3", "nonsense"))).toContain("no longer works")
+			expect(store.target("theo")?.votes).toEqual([])
+			expect(handleBot(store, "https://x.test", { type: "board", userId: "5" })).toEqual({ message: null })
+		})
+
+		test("approve all covers only the revisions in that post", () => {
+			store.propose("4", [theo(), hero("Jane"), hero("Cleo")])
+			const [post] = deliver()
+			store.revise("4", { key: "cleo", number: 1 }, "S2: 2", "")
+			expect(text(press("2", `all:${post.id}`))).toContain("Approve these 2")
+			press("2", `allgo:${post.id}`)
+			expect(store.targets().map((target) => [target.key, target.votes.length])).toEqual([
+				["cleo", 0],
+				["jane", 1],
+				["kasel", 0],
+				["theo", 1],
+			])
+		})
+
+		test("a deployment is one post, and earlier steps in the same minute are skipped", () => {
+			store.propose("4", [theo(), hero("Jane")])
+			const all = [...r(1), { key: "jane", number: 1 }]
+			store.override("1", all)
+			store.deploy("1", all, "test")
+			const posts = deliver()
+			expect(posts.map((post) => post.message.embed?.title)).toEqual(["On the test server: 2 changes"])
+			expect(posts[0].message.pings.sort()).toEqual(["2", "3", "4"])
+			expect(text(press("4", "view", { value: "theo:1" }))).toContain("pass:theo:1")
+			press("4", "pass:theo:1")
+			expect(text(press("4", "mine"))).not.toContain("Theo")
+			expect(text(press("4", "mine"))).toContain("Jane")
+		})
+
+		test("posts fit Discord's limits", () => {
+			const long = "x".repeat(40)
+			store.propose(
+				"4",
+				Array.from({ length: 100 }, (_, index) =>
+					hero(`${long} ${index}`, `${"line of text\n".repeat(700)}end`),
+				),
+			)
+			store.revise("4", { key: `${long}-1`, number: 1 }, `${"line of text\n".repeat(650)}end`, "n".repeat(200))
+			const { message } = deliver()[0]
+			for (const each of [
+				message,
+				...deliver().map((p) => p.message),
+				press("2", "mine"),
+				press("2", "view", { value: `${long}-1:2` }),
+				press("2", "all:2"),
+			]) {
+				expect(each.embed!.description.length).toBeLessThanOrEqual(4096)
+				expect(each.embed!.title?.length ?? 0).toBeLessThanOrEqual(256)
+				expect(each.rows.length).toBeLessThanOrEqual(5)
+				for (const row of each.rows) {
+					const options = Array.isArray(row) ? [] : row.options
+					expect(options.length).toBeLessThanOrEqual(25)
+					for (const option of options) expect(option.value.length).toBeLessThanOrEqual(100)
+				}
+			}
+		})
+
+		test("a deleted message is forgotten, and other failures are shown", () => {
+			store.propose("4", [theo()])
+			const [post] = poll()
+			handleBot(store, "", { type: "failed", id: post.id, error: "No permission", drop: false })
+			expect(store.noticeStatus().error).toBe("No permission")
+			expect(deliver()).toHaveLength(1)
+			expect(store.noticeStatus().error).toBeNull()
+			handleBot(store, "", { type: "failed", id: post.id, error: "", drop: true })
+			store.vote("2", r(1), "approve")
+			expect(deliver()).toEqual([])
+		})
+	})
+
+	test("line comparisons", () => {
+		expect(lineDiff("a\nb\nc", "a\nB\nc")).toBe("  a\n- b\n+ B\n  c")
+		expect(lineDiff("a", "b")).toBeNull()
+	})
+})
