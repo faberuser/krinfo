@@ -77,8 +77,10 @@ function TargetRow({ target, required }: { target: TargetView; required: number 
 }
 
 export default async function BoardPage({ searchParams }: { searchParams: Promise<{ show?: string | string[] }> }) {
-	const user = await requireMember()
 	const { show } = await searchParams
+	const user = await requireMember(
+		typeof show === "string" ? `/balance?show=${encodeURIComponent(show)}` : "/balance",
+	)
 	const store = balanceStore()
 	const required = store.requiredApprovals()
 	const targets = store.targets()

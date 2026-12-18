@@ -62,8 +62,9 @@ function Difference({ from, to }: { from: string; to: string }) {
 }
 
 export default async function ProposalPage({ params }: { params: Promise<{ key: string }> }) {
-	const user = await requireMember()
 	const key = decodeURIComponent((await params).key)
+	const path = `/balance/p/${encodeURIComponent(key)}`
+	const user = await requireMember(path)
 	const store = balanceStore()
 	const target = store.target(key)
 	if (!target) notFound()
@@ -74,6 +75,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 	return (
 		<Shell
 			user={user}
+			path={path}
 			title={
 				<span className="flex flex-wrap items-center gap-3">
 					<Portrait kind={target.kind} name={target.name} size={48} />

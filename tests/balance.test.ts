@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test"
 import { handleBot, type BotPost } from "@/lib/balance/bot"
 import { lineDiff, type BotMessage } from "@/lib/balance/notices"
 import { parseProposals, targetKey, type KnownNames } from "@/lib/balance/parse"
+import { returnPath, withReturn } from "@/lib/balance/return-path"
 import { BalanceStore } from "@/lib/balance/store"
 
 const known: KnownNames = { hero: ["Theo", "Jane", "Isolet", "Apocalypsion"], boss: ["Lakreil", "Apocalypsion"] }
@@ -34,6 +35,34 @@ describe("parseProposals", () => {
 		expect(parseProposals(text, known).entries.map((entry) => entry.kind)).toEqual(["hero", "boss", "other"])
 		expect(targetKey("hero", "Dark Lord Kasel")).toBe("dark-lord-kasel")
 		expect(targetKey("boss", "Apocalypsion")).toBe("boss-apocalypsion")
+	})
+})
+
+describe("returnPath", () => {
+	test("keeps pages of the board", () => {
+		for (const path of ["/balance", "/balance/p/theo", "/balance/rounds/3", "/balance?show=approved"])
+			expect(returnPath(path)).toBe(path)
+		const path = "/balance/p/%C3%A9a%3Fb"
+		expect(withReturn("/balance/login", "/balance")).toBe("/balance/login")
+		const login = new URL(withReturn("/balance/login?failed=server", path), "http://localhost")
+		expect(returnPath(login.searchParams.get("to"))).toBe(path)
+	})
+
+	test("never leaves the board or loops back to sign-in", () => {
+		for (const path of [
+			null,
+			["/balance/new"],
+			"",
+			"https://evil.example/balance/p/theo",
+			"//evil.example/balance",
+			"/\\evil.example/balance",
+			"/balance.evil.example",
+			"/balance/../api/balance/login",
+			"/balance/login?to=/balance/login",
+			"javascript:alert(1)",
+			`/balance/${"a".repeat(1000)}`,
+		])
+			expect(returnPath(path)).toBe("/balance")
 	})
 })
 

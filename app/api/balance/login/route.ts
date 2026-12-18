@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto"
-import { NextResponse } from "next/server"
+import { NextResponse, type NextRequest } from "next/server"
 import { balanceConfig } from "@/lib/balance/config"
-import { STATE_COOKIE, balanceStore } from "@/lib/balance/session"
+import { returnPath } from "@/lib/balance/return-path"
+import { RETURN_COOKIE, STATE_COOKIE, balanceStore } from "@/lib/balance/session"
 
 export const dynamic = "force-dynamic"
 
-export async function GET() {
+export async function GET(request: NextRequest) {
 	const config = balanceConfig()
 	if (!config) return new Response("Not found", { status: 404 })
 	const state = randomBytes(24).toString("base64url")
@@ -19,12 +20,15 @@ export async function GET() {
 		state,
 	}).toString()
 	const response = NextResponse.redirect(url)
-	response.cookies.set(STATE_COOKIE, state, {
+	const cookie = {
 		httpOnly: true,
 		secure: config.secureCookies,
-		sameSite: "lax",
+		sameSite: "lax" as const,
 		path: "/api/balance",
 		maxAge: 600,
-	})
+	}
+	response.cookies.set(STATE_COOKIE, state, cookie)
+	// Always set, so an earlier unfinished sign-in can't decide where this one ends.
+	response.cookies.set(RETURN_COOKIE, returnPath(request.nextUrl.searchParams.get("to")), cookie)
 	return response
 }

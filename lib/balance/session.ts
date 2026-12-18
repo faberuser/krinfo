@@ -3,11 +3,13 @@ import { cookies } from "next/headers"
 import { notFound, redirect } from "next/navigation"
 import { cache } from "react"
 import { balanceConfig } from "@/lib/balance/config"
+import { withReturn } from "@/lib/balance/return-path"
 import { BalanceStore } from "@/lib/balance/store"
 import type { BalanceUser } from "@/lib/balance/types"
 
 export const SESSION_COOKIE = "krinfo-balance"
 export const STATE_COOKIE = "krinfo-balance-state"
+export const RETURN_COOKIE = "krinfo-balance-return"
 
 // Next bundles routes separately and reloads modules in development; keep one connection.
 const shared = globalThis as typeof globalThis & { balanceStore?: BalanceStore }
@@ -24,15 +26,18 @@ export const signedInUser = cache(async (): Promise<BalanceUser | null> => {
 	return token ? store.sessionUser(token) : null
 })
 
-/** Every balance page calls this first. Anyone without a role is sent to the sign-in page. */
-export async function requireMember(): Promise<BalanceUser> {
+/**
+ * Every balance page calls this first, with its own address. Anyone without a role is sent to the
+ * sign-in page, which brings them back to that address.
+ */
+export async function requireMember(path: string): Promise<BalanceUser> {
 	const user = await signedInUser()
-	if (!user?.role) redirect("/balance/login")
+	if (!user?.role) redirect(withReturn("/balance/login", path))
 	return user
 }
 
-export async function requireOwner(): Promise<BalanceUser> {
-	const user = await requireMember()
+export async function requireOwner(path: string): Promise<BalanceUser> {
+	const user = await requireMember(path)
 	if (user.role !== "owner") notFound()
 	return user
 }

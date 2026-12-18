@@ -10,8 +10,8 @@ import { KIND_SUFFIX, approvedBy, implementationText, needsReview, nextStep } fr
 import { NEXT_ENVIRONMENT, type Stage } from "@/lib/balance/types"
 
 export default async function RoundPage({ params }: { params: Promise<{ id: string }> }) {
-	const user = await requireMember()
 	const { id } = await params
+	const user = await requireMember(`/balance/rounds/${id}`)
 	const store = balanceStore()
 	const round = store.rounds().find((item) => String(item.id) === id)
 	if (!round) notFound()
@@ -35,6 +35,7 @@ export default async function RoundPage({ params }: { params: Promise<{ id: stri
 			user={user}
 			active="/balance/rounds"
 			title={round.title}
+			path={`/balance/rounds/${round.id}`}
 			description={
 				<>
 					{round.items.length} {round.items.length === 1 ? "change" : "changes"} proposed by{" "}

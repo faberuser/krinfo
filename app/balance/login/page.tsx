@@ -3,14 +3,20 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { signOutAction } from "@/lib/balance/actions"
 import { balanceConfig } from "@/lib/balance/config"
+import { returnPath, withReturn } from "@/lib/balance/return-path"
 import { signedInUser } from "@/lib/balance/session"
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ failed?: string }> }) {
+interface LoginPageProps {
+	searchParams: Promise<{ failed?: string; to?: string | string[] }>
+}
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
 	const user = await signedInUser()
 	const config = balanceConfig()
 	if (!config) notFound()
-	if (user?.role) redirect("/balance")
-	const { failed } = await searchParams
+	const { failed, to } = await searchParams
+	const path = returnPath(to)
+	if (user?.role) redirect(path)
 	return (
 		<Card className="mx-auto mt-12 max-w-md">
 			<CardHeader>
@@ -40,7 +46,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 				) : (
 					// A plain link: this leaves the site, and must start on the address Discord returns to.
 					<Button asChild>
-						<a href={`${config.siteUrl}/api/balance/login`}>Sign in with Discord</a>
+						<a href={withReturn(`${config.siteUrl}/api/balance/login`, path)}>Sign in with Discord</a>
 					</Button>
 				)}
 			</CardContent>

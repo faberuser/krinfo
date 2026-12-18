@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server"
 import { balanceConfig, type BalanceConfig } from "@/lib/balance/config"
-import { SESSION_COOKIE, STATE_COOKIE, balanceStore } from "@/lib/balance/session"
+import { returnPath, withReturn } from "@/lib/balance/return-path"
+import { RETURN_COOKIE, SESSION_COOKIE, STATE_COOKIE, balanceStore } from "@/lib/balance/session"
 
 export const dynamic = "force-dynamic"
 
@@ -70,10 +71,12 @@ export async function GET(request: NextRequest) {
 			console.error("Balance sign-in failed:", error)
 		}
 	}
+	const path = returnPath(request.cookies.get(RETURN_COOKIE)?.value)
 	const response = NextResponse.redirect(
-		`${config.siteUrl}${token ? "/balance" : `/balance/login?failed=${failure}`}`,
+		`${config.siteUrl}${token ? path : withReturn(`/balance/login?failed=${failure}`, path)}`,
 	)
 	response.cookies.set(STATE_COOKIE, "", { path: "/api/balance", maxAge: 0 })
+	response.cookies.set(RETURN_COOKIE, "", { path: "/api/balance", maxAge: 0 })
 	if (token) {
 		response.cookies.set(SESSION_COOKIE, token, {
 			httpOnly: true,

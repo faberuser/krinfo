@@ -6,7 +6,7 @@ import { STAGE_LABELS, type Stage } from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
 
 export default async function RoundsPage() {
-	const user = await requireMember()
+	const user = await requireMember("/balance/rounds")
 	const store = balanceStore()
 	const targets = store.targets()
 	const rounds = store.rounds()

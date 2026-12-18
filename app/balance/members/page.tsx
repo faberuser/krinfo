@@ -88,7 +88,7 @@ function AddButtons({ person, children }: { person: BalanceUser; children?: Reac
 }
 
 export default async function MembersPage() {
-	const user = await requireOwner()
+	const user = await requireOwner("/balance/members")
 	const store = balanceStore()
 	const { team, requests, declined } = store.people(user.id)
 	const server = store.signInServer()

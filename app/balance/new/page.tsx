@@ -4,7 +4,7 @@ import { knownNames } from "@/lib/balance/names"
 import { balanceStore, requireMember } from "@/lib/balance/session"
 
 export default async function NewRoundPage() {
-	const user = await requireMember()
+	const user = await requireMember("/balance/new")
 	const store = balanceStore()
 	const existing = Object.fromEntries(
 		store.targets().map(({ key, number, stage, authorName }) => [key, { number, stage, authorName }]),
