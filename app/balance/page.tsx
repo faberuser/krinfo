@@ -1,19 +1,20 @@
 import { ArrowRight, ChevronRight } from "lucide-react"
 import Link from "next/link"
-import { DeployButton, needsReview, needsRewrite, needsTesting } from "@/app/balance/components/controls"
+import { DeployButton } from "@/app/balance/components/controls"
 import CopyButton from "@/app/balance/components/copy-button"
-import {
-	KIND_SUFFIX,
-	Portrait,
-	STAGE_DOTS,
-	Servers,
-	implementationText,
-	nextStep,
-} from "@/app/balance/components/display"
+import { Portrait, STAGE_DOTS, Servers } from "@/app/balance/components/display"
 import HowItWorks from "@/app/balance/components/how-it-works"
 import Shell from "@/app/balance/components/shell"
 import { Button } from "@/components/ui/button"
 import { balanceStore, requireMember } from "@/lib/balance/session"
+import {
+	KIND_SUFFIX,
+	implementationText,
+	needsReview,
+	needsRewrite,
+	needsTesting,
+	nextStep,
+} from "@/lib/balance/status"
 import {
 	NEXT_ENVIRONMENT,
 	PIPELINE,

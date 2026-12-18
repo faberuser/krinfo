@@ -3,11 +3,14 @@ import fs from "node:fs"
 import path from "node:path"
 import Database from "libsql"
 import { LIMITS, TARGET_KINDS, targetKey, type ProposalEntry, type TargetKind } from "@/lib/balance/parse"
+import { needsReview } from "@/lib/balance/status"
 import {
 	ENVIRONMENTS,
 	type BalanceUser,
 	type Environment,
 	type EventView,
+	type Notice,
+	type NoticeKind,
 	type RevisionRef,
 	type RevisionStatus,
 	type RevisionView,
@@ -24,7 +27,8 @@ CREATE TABLE IF NOT EXISTS users (
 	name TEXT NOT NULL,
 	role TEXT CHECK (role IN ('member', 'approver')),
 	seen_at INTEGER NOT NULL,
-	declined INTEGER NOT NULL DEFAULT 0
+	declined INTEGER NOT NULL DEFAULT 0,
+	pings INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS sessions (
 	token_hash TEXT PRIMARY KEY,
@@ -82,14 +86,43 @@ CREATE TABLE IF NOT EXISTS events (
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS events_target ON events (target, id);
+CREATE TABLE IF NOT EXISTS notices (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	kind TEXT NOT NULL,
+	actor_id TEXT NOT NULL REFERENCES users(id),
+	detail TEXT NOT NULL DEFAULT '',
+	refs TEXT NOT NULL,
+	pings TEXT NOT NULL,
+	channel_id TEXT,
+	message_id TEXT,
+	shown TEXT,
+	created_at INTEGER NOT NULL
+);
 `
 
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000
 const BACKUPS_KEPT = 14
 const DEFAULT_REQUIRED_APPROVALS = 2
+const DISCORD_ID = /^\d{17,20}$/
+/** Wait for a pause in the activity, so that approving ten changes one by one makes one post. */
+const NOTICE_PAUSE_MS = 10_000
+const NOTICE_MAX_WAIT_MS = 60_000
+/** The bot checks every 15 seconds; after this long without a check it counts as away. */
+const BOT_SILENCE_MS = 2 * 60 * 1000
+/** Older posts are no longer kept up to date. */
+const NOTICE_LIFE_MS = 30 * 24 * 60 * 60 * 1000
 
 /** A refusal whose message is meant for the person who made the request. */
-export class BalanceError extends Error {}
+export class BalanceError extends Error {
+	override name = "BalanceError"
+}
+
+/**
+ * Next bundles pages and API routes separately, so each has its own copy of this class while they
+ * share one store. `instanceof` would miss refusals from a store that another bundle created.
+ */
+export const isBalanceError = (error: unknown): error is BalanceError =>
+	error instanceof Error && error.name === "BalanceError"
 
 interface UserRow {
 	id: string
@@ -97,6 +130,7 @@ interface UserRow {
 	name: string
 	role: "member" | "approver" | null
 	declined: number
+	pings: number
 }
 
 interface RevisionRow {
@@ -137,6 +171,7 @@ export class BalanceStore {
 		this.db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
 		this.db.exec(SCHEMA)
 		this.addColumn("users", "declined", "INTEGER NOT NULL DEFAULT 0")
+		this.addColumn("users", "pings", "INTEGER NOT NULL DEFAULT 1")
 		this.addColumn("revisions", "overridden_by", "TEXT REFERENCES users(id)")
 	}
 
@@ -192,7 +227,14 @@ export class BalanceStore {
 
 	private toUser(row: UserRow): BalanceUser {
 		const role: Role | null = this.owners.has(row.id) ? "owner" : row.role
-		return { id: row.id, name: row.name, username: row.username, role, declined: !role && Boolean(row.declined) }
+		return {
+			id: row.id,
+			name: row.name,
+			username: row.username,
+			role,
+			declined: !role && Boolean(row.declined),
+			pings: Boolean(row.pings),
+		}
 	}
 
 	/** Load the acting user and refuse anyone without one of the given roles. */
@@ -202,6 +244,13 @@ export class BalanceStore {
 		if (!user?.role) throw new BalanceError("You don't have access to the balance board.")
 		if (roles.length && !roles.includes(user.role)) throw new BalanceError("You don't have permission to do that.")
 		return user
+	}
+
+	/** Someone on the team, by Discord ID. */
+	member(id: string): BalanceUser | null {
+		const row = this.get<UserRow>("SELECT * FROM users WHERE id = ?", id)
+		const user = row && this.toUser(row)
+		return user?.role ? user : null
 	}
 
 	/** Record a Discord sign-in. New people get no role, which makes them an access request. */
@@ -284,7 +333,7 @@ export class BalanceStore {
 
 	setSignInServer(actorId: string, serverId: string) {
 		const id = serverId.trim()
-		if (!/^\d{17,20}$/.test(id)) throw new BalanceError("A Discord server ID is a number of 17 to 20 digits.")
+		if (!DISCORD_ID.test(id)) throw new BalanceError("A Discord server ID is a number of 17 to 20 digits.")
 		this.write(() => {
 			this.actor(actorId, "owner")
 			this.saveSetting("sign_in_server", id)
@@ -303,6 +352,194 @@ export class BalanceStore {
 			this.saveSetting("required_approvals", String(count))
 			this.recountReviews(actorId)
 		})
+	}
+
+	// ---- Discord posts ---------------------------------------------------------
+
+	setPings(actorId: string, userId: string, pings: boolean) {
+		this.write(() => {
+			this.actor(actorId, "owner")
+			this.run("UPDATE users SET pings = ? WHERE id = ?", pings ? 1 : 0, userId)
+		})
+	}
+
+	/** Where the bot posts, when it last asked for posts, and why the last one failed. */
+	noticeStatus(): { channel: string | null; seenAt: number | null; online: boolean; error: string | null } {
+		const seenAt = Number(this.setting("bot_seen")) || null
+		return {
+			channel: this.setting("notice_channel") || null,
+			seenAt,
+			online: seenAt !== null && Date.now() - seenAt < BOT_SILENCE_MS,
+			error: this.setting("notice_error") || null,
+		}
+	}
+
+	/** An empty ID turns posts off. Turning them on starts from now, without old news. */
+	setNoticeChannel(actorId: string, channelId: string) {
+		const id = channelId.trim()
+		if (id && !DISCORD_ID.test(id)) throw new BalanceError("A Discord channel ID is a number of 17 to 20 digits.")
+		this.write(() => {
+			const actor = this.actor(actorId, "owner")
+			const before = this.noticeStatus().channel
+			this.saveSetting("notice_channel", id)
+			this.saveSetting("notice_error", "")
+			if (!id) this.run("DELETE FROM notices WHERE message_id IS NULL")
+			if (!id || id === before) return
+			if (!before) {
+				const last = this.get<{ id: number | null }>("SELECT MAX(id) AS id FROM events")?.id ?? 0
+				this.saveSetting("notice_cursor", String(last))
+			}
+			this.addNotice("hello", actor.id, [], [])
+		})
+	}
+
+	private addNotice(kind: NoticeKind, actorId: string, refs: RevisionRef[], pings: string[], detail = "") {
+		this.run(
+			"INSERT INTO notices (kind, actor_id, detail, refs, pings, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+			kind,
+			actorId,
+			detail,
+			JSON.stringify(refs),
+			JSON.stringify(pings),
+			Date.now(),
+		)
+	}
+
+	/** Turn new events into posts: one for all changes of a round or a deployment, not one each. */
+	private collectNotices(now: number) {
+		const events = this.all<{
+			id: number
+			target: string
+			number: number
+			user_id: string
+			kind: string
+			detail: string
+			created_at: number
+			round_id: number
+		}>(
+			`SELECT e.*, r.round_id FROM events e JOIN revisions r ON r.target = e.target AND r.number = e.number
+			WHERE e.id > ? ORDER BY e.id`,
+			Number(this.setting("notice_cursor") ?? 0),
+		)
+		const last = events.at(-1)
+		if (!last || (now - last.created_at < NOTICE_PAUSE_MS && now - events[0].created_at < NOTICE_MAX_WAIT_MS))
+			return
+		this.saveSetting("notice_cursor", String(last.id))
+
+		const targets = new Map(this.targets().map((target) => [target.key, target]))
+		const groups = new Map<
+			string,
+			{ kind: NoticeKind; detail: string; actors: Set<string>; targets: Map<string, TargetView> }
+		>()
+		for (const event of events) {
+			const target = targets.get(event.target)!
+			const newest = target.number === event.number
+			const voted = target.votes.some(
+				(vote) => vote.userId === event.user_id && vote.verdict === event.kind && vote.counts,
+			)
+			// Skip what later events already overtook.
+			let kind: NoticeKind | undefined
+			let group = `${event.round_id}`
+			if (event.kind === "proposed" && newest && target.stage === "review") {
+				kind = "review"
+				group += ` ${event.user_id}`
+			} else if (event.kind === "changes" && newest && target.stage === "review" && voted) kind = "changes"
+			else if (event.kind === "fail" && newest && voted) kind = "fail"
+			else if ((event.kind === "approved" || event.kind === "override") && newest && target.stage === "approved")
+				kind = "approved"
+			else if (event.kind === "deployed" && newest && target.stage === event.detail) {
+				kind = target.stage as Environment
+				group = ""
+			}
+			if (!kind) continue
+			const answer = kind === "changes" || kind === "fail"
+			const key = answer ? `${kind} ${event.target} ${event.user_id}` : `${kind} ${group}`
+			const entry = groups.get(key) ?? { kind, detail: "", actors: new Set(), targets: new Map() }
+			if (answer) entry.detail = event.detail
+			entry.actors.add(event.user_id)
+			entry.targets.set(target.key, target)
+			groups.set(key, entry)
+		}
+
+		const team = this.all<UserRow>("SELECT * FROM users WHERE pings = 1")
+			.map((row) => this.toUser(row))
+			.filter((user) => user.role)
+		for (const { kind, detail, actors, targets } of groups.values()) {
+			const list = [...targets.values()]
+			const wanted = (user: BalanceUser) => {
+				if (actors.size === 1 && actors.has(user.id)) return false
+				const author = list.some((target) => target.authorId === user.id)
+				if (kind === "review") return list.some((target) => needsReview(user, target))
+				if (kind === "changes") return author
+				if (kind === "fail") return author || user.role === "owner"
+				if (kind === "approved") return user.role === "owner"
+				if (kind === "test") return author || user.role !== "member"
+				return false
+			}
+			this.addNotice(
+				kind,
+				[...actors].at(-1)!,
+				list.map(({ key, number }) => ({ key, number })),
+				team.filter(wanted).map((user) => user.id),
+				detail,
+			)
+		}
+	}
+
+	private readNotices(where: string, ...params: unknown[]): Notice[] {
+		return this.all<{
+			id: number
+			kind: NoticeKind
+			name: string
+			detail: string
+			refs: string
+			pings: string
+			channel_id: string | null
+			message_id: string | null
+			shown: string | null
+		}>(
+			`SELECT n.*, u.name FROM notices n JOIN users u ON u.id = n.actor_id WHERE ${where} ORDER BY n.id`,
+			...params,
+		).map((row) => ({
+			id: row.id,
+			kind: row.kind,
+			actorName: row.name,
+			detail: row.detail,
+			refs: JSON.parse(row.refs) as RevisionRef[],
+			pings: JSON.parse(row.pings) as string[],
+			channelId: row.channel_id,
+			messageId: row.message_id,
+			shown: row.shown,
+		}))
+	}
+
+	/** The bot's regular check: posts still to send, and recent ones that may need an update. */
+	pollNotices(now = Date.now()): Notice[] {
+		this.saveSetting("bot_seen", String(now))
+		if (!this.noticeStatus().channel) return []
+		this.write(() => this.collectNotices(now))
+		return this.readNotices("n.message_id IS NULL OR n.created_at > ?", now - NOTICE_LIFE_MS)
+	}
+
+	notice(id: number): Notice | undefined {
+		return this.readNotices("n.id = ?", id)[0]
+	}
+
+	noticePosted(id: number, channelId: string, messageId: string, shown: string) {
+		this.run(
+			"UPDATE notices SET channel_id = ?, message_id = ?, shown = ? WHERE id = ?",
+			channelId,
+			messageId,
+			shown,
+			id,
+		)
+		this.saveSetting("notice_error", "")
+	}
+
+	/** A dropped post isn't tried again, for example because its message was deleted. */
+	noticeFailed(id: number, error: string, drop: boolean) {
+		if (drop) this.run("DELETE FROM notices WHERE id = ?", id)
+		if (error) this.saveSetting("notice_error", error.slice(0, 300))
 	}
 
 	// ---- reading ---------------------------------------------------------------

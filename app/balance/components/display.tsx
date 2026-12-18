@@ -3,6 +3,7 @@ import Image from "next/image"
 import { Badge } from "@/components/ui/badge"
 import { portrait } from "@/lib/balance/names"
 import type { TargetKind } from "@/lib/balance/parse"
+import { approvedBy, voters } from "@/lib/balance/status"
 import {
 	ENVIRONMENTS,
 	ENVIRONMENT_LABELS,
@@ -10,7 +11,6 @@ import {
 	STAGE_LABELS,
 	type Stage,
 	type TargetView,
-	type Verdict,
 } from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
 
@@ -31,8 +31,6 @@ export const STAGE_DOTS: Record<Stage, string> = {
 	live: "bg-green-500",
 	closed: "bg-muted-foreground",
 }
-
-export const KIND_SUFFIX: Record<TargetKind, string> = { hero: "", boss: " (boss)", other: " (other)" }
 
 export function StageBadge({ stage }: { stage: Stage }) {
 	return <Badge className={cn("border-transparent", STAGE_CLASSES[stage])}>{STAGE_LABELS[stage]}</Badge>
@@ -70,49 +68,6 @@ export function Time({ at }: { at: number }) {
 			{text}
 		</time>
 	)
-}
-
-/** Votes to show. Once a revision is approved, its approvers stay listed even if they leave the role. */
-export function voters(target: TargetView, verdict: Verdict): string[] {
-	return target.votes
-		.filter((vote) => vote.verdict === verdict)
-		.filter((vote) => vote.counts || (verdict === "approve" && target.status !== "review"))
-		.map((vote) => vote.name)
-}
-
-/** Who approved it, naming the owner when they skipped the usual approvals. */
-export function approvedBy(target: TargetView): string | undefined {
-	const approvals = voters(target, "approve")
-	const parts = [
-		approvals.length && `Approved by ${approvals.join(", ")}`,
-		target.overriddenBy && `Approved by ${target.overriddenBy} as owner override`,
-	].filter(Boolean)
-	return parts.length ? parts.join(". ") : undefined
-}
-
-/** One sentence on where a change stands and what it is waiting for. */
-export function nextStep(target: TargetView, required: number): string {
-	const changes = voters(target, "changes")
-	const problems = voters(target, "fail")
-	const works = voters(target, "pass")
-	const missing = required - voters(target, "approve").length
-	switch (target.stage) {
-		case "review":
-			if (changes.length) return `${changes.join(", ")} asked for changes. It needs a new revision.`
-			return `Needs ${missing} more ${missing === 1 ? "approval" : "approvals"}.`
-		case "approved":
-			return "Approved. Waiting to be built and put on the test server."
-		case "test":
-			if (problems.length) return `${problems.join(", ")} found a problem in test. It needs a new revision.`
-			if (works.length) return `Works for ${works.join(", ")}. Can go to staging.`
-			return "On the test server. Waiting for someone to try it."
-		case "staging":
-			return "On staging. Going live is the last step."
-		case "live":
-			return "Done. Players have it."
-		case "closed":
-			return "Closed. Write a new revision to bring it back."
-	}
 }
 
 /** The way from review to live, with the finished steps ticked. */
@@ -187,15 +142,4 @@ export function Servers({ target, className }: { target: TargetView; className?:
 			})}
 		</dl>
 	)
-}
-
-/** What to paste when implementing: the approved text plus the line that names the revision in a commit. */
-export function implementationText(targets: TargetView[]): string {
-	return targets
-		.map((target) => {
-			const note = target.note ? ` - ${target.note}` : ""
-			const heading = `${target.name}${KIND_SUFFIX[target.kind]} r${target.number}${note}`
-			return `${heading}\n${target.body}\n\nProposal: ${target.key}-r${target.number}`
-		})
-		.join("\n\n----\n\n")
 }

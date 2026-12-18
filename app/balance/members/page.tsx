@@ -1,9 +1,17 @@
 import ActionForm from "@/app/balance/components/action-form"
+import { Time } from "@/app/balance/components/display"
 import Shell from "@/app/balance/components/shell"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { setRequiredApprovalsAction, setRoleAction, setSignInServerAction } from "@/lib/balance/actions"
+import {
+	setNoticeChannelAction,
+	setPingsAction,
+	setRequiredApprovalsAction,
+	setRoleAction,
+	setSignInServerAction,
+} from "@/lib/balance/actions"
+import { balanceConfig } from "@/lib/balance/config"
 import { balanceStore, requireOwner } from "@/lib/balance/session"
 import { ROLE_LABELS, type BalanceUser } from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
@@ -52,6 +60,7 @@ function Person({ person, children }: { person: BalanceUser; children?: React.Re
 							{ROLE_LABELS[person.role]}
 						</Badge>
 					)}
+					{person.role && !person.pings && <Badge variant="outline">Pings off</Badge>}
 				</p>
 				<p className="text-sm text-muted-foreground">
 					{person.role ? CAN[person.role] : `Discord ID ${person.id}`}
@@ -84,6 +93,8 @@ export default async function MembersPage() {
 	const { team, requests, declined } = store.people(user.id)
 	const server = store.signInServer()
 	const required = store.requiredApprovals()
+	const discord = store.noticeStatus()
+	const botKey = balanceConfig()?.botKey
 	const reviewers = team.filter((person) => person.role !== "member").length
 	return (
 		<Shell
@@ -133,6 +144,17 @@ export default async function MembersPage() {
 						<ul className="divide-y">
 							{team.map((person) => (
 								<Person key={person.id} person={person}>
+									<ActionForm action={setPingsAction} fields={{ userId: person.id }}>
+										<Button
+											size="sm"
+											variant="ghost"
+											name="pings"
+											value={person.pings ? "off" : "on"}
+											title="Whether the Discord bot may ping them"
+										>
+											{person.pings ? "Turn pings off" : "Turn pings on"}
+										</Button>
+									</ActionForm>
 									{person.role !== "owner" && (
 										<div className="flex flex-wrap gap-2">
 											<ActionForm action={setRoleAction} fields={{ userId: person.id }}>
@@ -202,6 +224,44 @@ export default async function MembersPage() {
 								the team too.
 							</p>
 						)}
+					</Panel>
+
+					<Panel
+						title="Discord posts"
+						description="The bot posts new changes here and pings who is needed."
+						highlight={Boolean(discord.channel && (!botKey || !discord.online || discord.error))}
+					>
+						<ActionForm action={setNoticeChannelAction} className="flex gap-2">
+							<Input
+								key={discord.channel}
+								name="channel"
+								inputMode="numeric"
+								defaultValue={discord.channel ?? ""}
+								placeholder="Channel ID"
+								aria-label="Discord channel ID"
+							/>
+							<Button variant="outline">Save</Button>
+						</ActionForm>
+						<p className="mt-3 text-sm">
+							{!botKey ? (
+								"The bot can't connect yet: set the same BALANCE_BOT_KEY for this site and the bot."
+							) : !discord.seenAt ? (
+								"The bot hasn't connected yet."
+							) : discord.online ? (
+								"The bot is connected."
+							) : (
+								<>
+									The bot isn&apos;t answering. Last seen <Time at={discord.seenAt} />.
+								</>
+							)}
+						</p>
+						{discord.error && (
+							<p className="mt-3 text-sm text-amber-700 dark:text-amber-300">{discord.error}</p>
+						)}
+						<p className="mt-3 text-sm text-muted-foreground">
+							Pick a private channel: everyone who can see it can read the changes. Leave it empty to stop
+							the posts. Voting from Discord needs the same role as here.
+						</p>
 					</Panel>
 
 					<Panel title="Approvals needed" description="How many people must approve each change.">

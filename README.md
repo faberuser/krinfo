@@ -193,6 +193,21 @@ list of Discord user IDs. Everything else is set by owners on the **Members** pa
 - **Who can sign in**: the ID of the Discord server whose members may sign in. Until it is set, only owners can.
 - **Access requests**: new people appear here after signing in. Add them as a member or approver, or decline them.
 - **Approvals needed**: how many approvals a change needs.
+- **Discord posts**: the channel where epis-bot posts, and who it may ping (below).
+
+### Discord posts
+
+[epis-bot](https://github.com/faberuser/epis-bot) can post new changes, change requests, approvals and server updates in a
+channel, with buttons to vote. Votes follow the same rules as on the website. To connect it:
+
+1. Make a key with `openssl rand -hex 32`. Set it as `BALANCE_BOT_KEY` for this site **and** the bot, and set the bot's
+   `BALANCE_URL` to this site's address. Whoever has the key can act as anyone on the team, so keep it secret.
+2. Recreate both containers.
+3. On **Members**, enter the channel's ID under **Discord posts**. Pick a private channel: everyone who can see it can read the
+   changes. The bot needs View Channel, Send Messages and Embed Links there.
+
+The bot posts about 10 to 25 seconds after the last change, so that several changes become one post, and keeps its posts up to
+date for 30 days.
 
 Data is kept in `data/balance.sqlite3` (the `balance-data` volume in Docker; `BALANCE_DB_PATH` overrides the path). A copy is made
 in `data/backups` before each day's first change, and the last 14 are kept. They are on the same disk, so also copy them elsewhere.

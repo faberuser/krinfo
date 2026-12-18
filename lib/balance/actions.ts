@@ -5,7 +5,7 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import type { ProposalEntry } from "@/lib/balance/parse"
 import { SESSION_COOKIE, balanceStore, signedInUser } from "@/lib/balance/session"
-import { BalanceError, type BalanceStore } from "@/lib/balance/store"
+import { BalanceError, isBalanceError, type BalanceStore } from "@/lib/balance/store"
 import type { Environment, RevisionRef, Verdict } from "@/lib/balance/types"
 
 export interface ActionState {
@@ -19,7 +19,7 @@ async function perform(work: (store: BalanceStore, userId: string) => void): Pro
 	try {
 		work(balanceStore(), user.id)
 	} catch (error) {
-		if (error instanceof BalanceError) return { error: error.message }
+		if (isBalanceError(error)) return { error: error.message }
 		console.error("Balance action failed:", error)
 		return { error: "Something went wrong. Nothing was saved." }
 	}
@@ -85,6 +85,14 @@ export async function setRoleAction(form: FormData) {
 
 export async function setSignInServerAction(form: FormData) {
 	return perform((store, userId) => store.setSignInServer(userId, text(form, "server")))
+}
+
+export async function setNoticeChannelAction(form: FormData) {
+	return perform((store, userId) => store.setNoticeChannel(userId, text(form, "channel")))
+}
+
+export async function setPingsAction(form: FormData) {
+	return perform((store, userId) => store.setPings(userId, text(form, "userId"), text(form, "pings") === "on"))
 }
 
 export async function setRequiredApprovalsAction(form: FormData) {

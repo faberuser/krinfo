@@ -43,6 +43,26 @@ export interface BalanceUser {
 	role: Role | null
 	/** Turned down or removed by an owner, so no longer an access request. */
 	declined: boolean
+	/** Whether the Discord bot may ping them. */
+	pings: boolean
+}
+
+export type NoticeKind = "hello" | "review" | "changes" | "approved" | "test" | "fail" | "staging" | "live"
+
+/** One post by the Discord bot. Its text is made from the board, so it can be kept up to date. */
+export interface Notice {
+	id: number
+	kind: NoticeKind
+	actorName: string
+	/** The reason given for a change request or a problem. */
+	detail: string
+	refs: RevisionRef[]
+	pings: string[]
+	channelId: string | null
+	/** Null until the bot has posted it. */
+	messageId: string | null
+	/** Identifies the text last posted. */
+	shown: string | null
 }
 
 export interface Vote {

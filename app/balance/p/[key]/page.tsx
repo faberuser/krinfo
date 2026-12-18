@@ -5,22 +5,14 @@ import ActionForm from "@/app/balance/components/action-form"
 import ChangeText from "@/app/balance/components/change-text"
 import { ServerCorrections, TargetControls, refs } from "@/app/balance/components/controls"
 import CopyButton from "@/app/balance/components/copy-button"
-import {
-	KIND_SUFFIX,
-	Portrait,
-	Progress,
-	Servers,
-	StageBadge,
-	Time,
-	implementationText,
-	nextStep,
-} from "@/app/balance/components/display"
+import { Portrait, Progress, Servers, StageBadge, Time } from "@/app/balance/components/display"
 import Shell from "@/app/balance/components/shell"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { commentAction, reviseAction } from "@/lib/balance/actions"
 import { LIMITS } from "@/lib/balance/parse"
 import { balanceStore, requireMember } from "@/lib/balance/session"
+import { KIND_SUFFIX, implementationText, nextStep } from "@/lib/balance/status"
 import { ENVIRONMENT_LABELS, type Environment, type EventView } from "@/lib/balance/types"
 import { diffText } from "@/lib/stats/text-diff"
 

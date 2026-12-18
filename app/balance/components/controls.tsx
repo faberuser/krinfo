@@ -2,6 +2,7 @@ import { Check, MessageSquareWarning } from "lucide-react"
 import ActionForm from "@/app/balance/components/action-form"
 import { Button } from "@/components/ui/button"
 import { closeAction, deployAction, overrideAction, undeployAction, voteAction } from "@/lib/balance/actions"
+import { canReview } from "@/lib/balance/status"
 import {
 	ENVIRONMENTS,
 	ENVIRONMENT_LABELS,
@@ -17,38 +18,6 @@ import {
 export const refs = (targets: TargetView[]) => JSON.stringify(targets.map(({ key, number }) => ({ key, number })))
 
 const names = (targets: TargetView[]) => targets.map((target) => `${target.name} r${target.number}`).join(", ")
-
-function canReview(user: BalanceUser, target: TargetView) {
-	return (
-		(user.role === "owner" || user.role === "approver") &&
-		target.authorId !== user.id &&
-		!target.overriddenBy &&
-		(target.stage === "review" || target.stage === "approved")
-	)
-}
-
-/** Waiting for this person: in review, not written by them, and not voted on yet. */
-export function needsReview(user: BalanceUser, target: TargetView) {
-	return target.stage === "review" && canReview(user, target) && !target.votes.some((vote) => vote.userId === user.id)
-}
-
-/** On the test server, and this person hasn't said how it went. */
-export function needsTesting(user: BalanceUser, target: TargetView) {
-	return (
-		target.stage === "test" &&
-		!target.votes.some((vote) => vote.userId === user.id && (vote.verdict === "pass" || vote.verdict === "fail"))
-	)
-}
-
-/** Written by this person, and sent back in review or after testing. */
-export function needsRewrite(user: BalanceUser, target: TargetView) {
-	const verdict = target.stage === "review" ? "changes" : target.stage === "test" ? "fail" : null
-	return (
-		verdict !== null &&
-		target.authorId === user.id &&
-		target.votes.some((vote) => vote.counts && vote.verdict === verdict)
-	)
-}
 
 function VoteButtons({ target, user, testing }: { target: TargetView; user: BalanceUser; testing: boolean }) {
 	const mine = (verdict: Verdict) => target.votes.some((vote) => vote.userId === user.id && vote.verdict === verdict)

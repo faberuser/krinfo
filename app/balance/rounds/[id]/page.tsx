@@ -1,26 +1,12 @@
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import ChangeText from "@/app/balance/components/change-text"
-import {
-	ApproveAllButton,
-	DeployButton,
-	OverrideButton,
-	TargetControls,
-	needsReview,
-} from "@/app/balance/components/controls"
+import { ApproveAllButton, DeployButton, OverrideButton, TargetControls } from "@/app/balance/components/controls"
 import CopyButton from "@/app/balance/components/copy-button"
-import {
-	KIND_SUFFIX,
-	approvedBy,
-	Portrait,
-	Servers,
-	StageBadge,
-	Time,
-	implementationText,
-	nextStep,
-} from "@/app/balance/components/display"
+import { Portrait, Servers, StageBadge, Time } from "@/app/balance/components/display"
 import Shell from "@/app/balance/components/shell"
 import { balanceStore, requireMember } from "@/lib/balance/session"
+import { KIND_SUFFIX, approvedBy, implementationText, needsReview, nextStep } from "@/lib/balance/status"
 import { NEXT_ENVIRONMENT, type Stage } from "@/lib/balance/types"
 
 export default async function RoundPage({ params }: { params: Promise<{ id: string }> }) {
