@@ -195,7 +195,10 @@ list of Discord user IDs. Everything else is set by owners on the **Members** pa
 - **Approvals needed**: how many approvals a change needs.
 - **Discord posts**: the channel where epis-bot posts, and who it may ping (below).
 
-**Copy link** on a change or round copies its address. Whoever opens it must sign in and be on the team, and lands on that page
+On the board, tick several changes to approve them, copy them to implement, say they work in test or mark them on a server in one
+go. Each change moves on its own, so the others can wait.
+
+**Copy link** on a change copies its address. Whoever opens it must sign in and be on the team, and lands on that page
 afterwards.
 
 ### Discord posts

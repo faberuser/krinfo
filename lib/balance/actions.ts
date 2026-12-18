@@ -99,15 +99,8 @@ export async function setRequiredApprovalsAction(form: FormData) {
 	return perform((store, userId) => store.setRequiredApprovals(userId, Number(text(form, "count"))))
 }
 
-export async function addRoundAction(
-	title: string,
-	entries: (ProposalEntry & { expected: number })[],
-): Promise<ActionState & { roundId?: number }> {
-	let roundId: number | undefined
-	const result = await perform((store, userId) => {
-		roundId = store.addRound(userId, title, entries)
-	})
-	return { ...result, roundId }
+export async function proposeAction(entries: (ProposalEntry & { expected: number })[]) {
+	return perform((store, userId) => store.propose(userId, entries))
 }
 
 export async function signOutAction() {

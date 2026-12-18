@@ -1,9 +1,9 @@
 import Shell from "@/app/balance/components/shell"
-import RoundForm from "@/app/balance/new/round-form"
+import ProposeForm from "@/app/balance/new/propose-form"
 import { knownNames } from "@/lib/balance/names"
 import { balanceStore, requireMember } from "@/lib/balance/session"
 
-export default async function NewRoundPage() {
+export default async function ProposePage() {
 	const user = await requireMember("/balance/new")
 	const store = balanceStore()
 	const existing = Object.fromEntries(
@@ -13,15 +13,10 @@ export default async function NewRoundPage() {
 		<Shell
 			user={user}
 			active="/balance/new"
-			title="New round"
-			description="Propose one or more balance changes for the team to review."
+			title="Propose changes"
+			description="Propose one or more balance changes. Each is reviewed and released on its own."
 		>
-			<RoundForm
-				known={await knownNames()}
-				existing={existing}
-				suggestedTitle={`Round ${store.rounds().length + 1}`}
-				required={store.requiredApprovals()}
-			/>
+			<ProposeForm known={await knownNames()} existing={existing} required={store.requiredApprovals()} />
 		</Shell>
 	)
 }

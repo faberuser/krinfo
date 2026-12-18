@@ -40,7 +40,7 @@ describe("parseProposals", () => {
 
 describe("returnPath", () => {
 	test("keeps pages of the board", () => {
-		for (const path of ["/balance", "/balance/p/theo", "/balance/rounds/3", "/balance?show=approved"])
+		for (const path of ["/balance", "/balance/p/theo", "/balance?show=mine&kind=hero", "/balance?show=approved"])
 			expect(returnPath(path)).toBe(path)
 		const path = "/balance/p/%C3%A9a%3Fb"
 		expect(withReturn("/balance/login", "/balance")).toBe("/balance/login")
@@ -93,7 +93,7 @@ describe("BalanceStore", () => {
 	})
 
 	test("people without a role can do nothing", () => {
-		expect(() => store.addRound("5", "R", [theo()])).toThrow("access")
+		expect(() => store.propose("5", [theo()])).toThrow("access")
 		expect(() => store.setRole("5", "5", "approver")).toThrow("access")
 		expect(() => store.setRole("2", "5", "member")).toThrow("permission")
 		expect(() => store.setRequiredApprovals("2", 1)).toThrow("permission")
@@ -137,7 +137,7 @@ describe("BalanceStore", () => {
 	})
 
 	test("two approvers approve, not members and not the author", () => {
-		store.addRound("2", "Round 1", [theo()])
+		store.propose("2", [theo()])
 		expect(() => store.vote("4", r(1), "approve")).toThrow("permission")
 		expect(() => store.vote("2", r(1), "approve")).toThrow("someone else")
 		store.vote("3", r(1), "approve")
@@ -148,7 +148,7 @@ describe("BalanceStore", () => {
 	})
 
 	test("a new revision needs approval again, and stale votes are refused", () => {
-		store.addRound("4", "Round 1", [theo()])
+		store.propose("4", [theo()])
 		store.vote("2", r(1), "approve")
 		store.vote("3", r(1), "approve")
 		store.revise("4", r(1)[0], "S2: 40% -> 35%", "")
@@ -158,7 +158,7 @@ describe("BalanceStore", () => {
 	})
 
 	test("a change request blocks and reopens", () => {
-		store.addRound("4", "Round 1", [theo()])
+		store.propose("4", [theo()])
 		store.vote("2", r(1), "approve")
 		store.vote("3", r(1), "approve")
 		store.vote("1", r(1), "changes", "Too strong in Guild Conquest")
@@ -171,7 +171,7 @@ describe("BalanceStore", () => {
 	})
 
 	test("a removed approver's vote stops counting; lowering the number approves", () => {
-		store.addRound("4", "Round 1", [theo()])
+		store.propose("4", [theo()])
 		store.vote("2", r(1), "approve")
 		store.setRole("1", "2", "member")
 		store.vote("3", r(1), "approve")
@@ -182,7 +182,7 @@ describe("BalanceStore", () => {
 	})
 
 	test("only an owner overrides, despite objections and on their own revision", () => {
-		store.addRound("1", "Round 1", [theo()])
+		store.propose("1", [theo()])
 		store.vote("2", r(1), "changes", "Too strong")
 		expect(() => store.override("3", r(1))).toThrow("permission")
 		store.override("1", r(1))
@@ -196,14 +196,14 @@ describe("BalanceStore", () => {
 
 	test("servers keep their own revision and undo restores the previous one", () => {
 		store.setRequiredApprovals("1", 1)
-		store.addRound("4", "Round 1", [theo()])
+		store.propose("4", [theo()])
 		store.vote("2", r(1), "approve")
 		expect(() => store.vote("4", r(1), "pass")).toThrow("test server")
 		expect(() => store.deploy("2", r(1), "test")).toThrow("permission")
 		store.deploy("1", r(1), "test")
 		store.deploy("1", r(1), "live")
 		store.vote("4", r(1), "fail")
-		store.addRound("4", "Round 2", [theo("S2: 35%", 1)])
+		store.propose("4", [theo("S2: 35%", 1)])
 		store.vote("2", r(2), "approve")
 		store.deploy("1", r(2), "test")
 		expect(store.target("theo")).toMatchObject({
@@ -214,15 +214,15 @@ describe("BalanceStore", () => {
 		expect(store.target("theo")).toMatchObject({ stage: "approved", environments: { test: 1 } })
 	})
 
-	test("a failed round saves nothing", () => {
-		expect(() => store.addRound("4", "Round 1", [theo(), theo()])).toThrow("twice")
-		expect(() => store.addRound("4", "Round 1", [theo("x", 3)])).toThrow("changed while")
+	test("a failed submission saves nothing", () => {
+		expect(() => store.propose("4", [theo(), theo()])).toThrow("twice")
+		expect(() => store.propose("4", [theo("x", 3)])).toThrow("changed while")
 		expect(store.targets()).toEqual([])
-		expect(store.rounds()).toEqual([])
+		expect(store.targets()).toEqual([])
 	})
 
 	test("only the author or an owner closes a revision", () => {
-		store.addRound("4", "Round 1", [theo()])
+		store.propose("4", [theo()])
 		expect(() => store.closeRevision("2", r(1)[0])).toThrow("author")
 		store.closeRevision("4", r(1)[0])
 		expect(store.target("theo")?.stage).toBe("closed")
@@ -266,7 +266,7 @@ describe("BalanceStore", () => {
 		const text = (message: BotMessage) => JSON.stringify(message)
 
 		beforeEach(() => {
-			store.addRound("4", "Old round", [hero("Kasel")])
+			store.propose("4", [hero("Kasel")])
 			store.setNoticeChannel("1", CHANNEL)
 			expect(deliver().map((post) => post.message.embed?.title)).toEqual(["Balance updates will be posted here"])
 		})
@@ -276,26 +276,26 @@ describe("BalanceStore", () => {
 			expect(() => store.setNoticeChannel("1", "#general")).toThrow("17 to 20")
 			expect(() => store.setPings("2", "3", false)).toThrow("permission")
 			store.setNoticeChannel("1", "")
-			store.addRound("4", "Round 1", [theo()])
+			store.propose("4", [theo()])
 			expect(poll()).toEqual([])
 			store.setNoticeChannel("1", CHANNEL)
 			expect(poll().map((post) => post.message.embed?.title)).toEqual(["Balance updates will be posted here"])
 		})
 
-		test("a round is one post that pings the reviewers, and waits for a pause", () => {
+		test("changes proposed together are one post that pings the reviewers, and waits for a pause", () => {
 			store.setPings("1", "1", false)
-			store.addRound("2", "Round 1", [theo(), hero("Jane")])
+			store.propose("2", [theo(), hero("Jane")])
 			expect(handleBot(store, "https://x.test", { type: "poll" })).toEqual({ channelId: CHANNEL, posts: [] })
 			const posts = deliver()
 			expect(posts).toHaveLength(1)
 			// Not the author, the member, or the owner with pings off.
 			expect(posts[0].message).toMatchObject({ content: "<@3>", pings: ["3"] })
-			expect(posts[0].message.embed?.title).toBe("Round 1: 2 changes to review")
+			expect(posts[0].message.embed?.title).toBe("2 changes to review")
 			expect(deliver()).toEqual([])
 		})
 
 		test("votes update the post, and approval pings the owner once", () => {
-			store.addRound("4", "Round 1", [theo()])
+			store.propose("4", [theo()])
 			const [post] = deliver()
 			expect(text(press("2", "approve:theo:1"))).toContain("Needs 1 more approval")
 			const [update] = deliver()
@@ -311,7 +311,7 @@ describe("BalanceStore", () => {
 		})
 
 		test("a change request pings the author with the reason", () => {
-			store.addRound("4", "Round 1", [theo()])
+			store.propose("4", [theo()])
 			deliver()
 			press("2", "changes:theo:1", { reason: "Too ```strong```" })
 			const post = deliver().find((entry) => entry.message.embed?.title?.includes("asked for changes"))!
@@ -326,7 +326,7 @@ describe("BalanceStore", () => {
 		})
 
 		test("pressing a button follows the website's rules", () => {
-			store.addRound("2", "Round 1", [theo()])
+			store.propose("2", [theo()])
 			expect(text(press("5", "approve:theo:1"))).toContain("not on the balance team")
 			expect(text(press("4", "approve:theo:1"))).toContain("permission")
 			expect(text(press("2", "approve:theo:1"))).toContain("someone else")
@@ -338,7 +338,7 @@ describe("BalanceStore", () => {
 		})
 
 		test("approve all covers only the revisions in that post", () => {
-			store.addRound("4", "Round 1", [theo(), hero("Jane"), hero("Cleo")])
+			store.propose("4", [theo(), hero("Jane"), hero("Cleo")])
 			const [post] = deliver()
 			store.revise("4", { key: "cleo", number: 1 }, "S2: 2", "")
 			expect(text(press("2", `all:${post.id}`))).toContain("Approve these 2")
@@ -352,7 +352,7 @@ describe("BalanceStore", () => {
 		})
 
 		test("a deployment is one post, and earlier steps in the same minute are skipped", () => {
-			store.addRound("4", "Round 1", [theo(), hero("Jane")])
+			store.propose("4", [theo(), hero("Jane")])
 			const all = [...r(1), { key: "jane", number: 1 }]
 			store.override("1", all)
 			store.deploy("1", all, "test")
@@ -367,9 +367,8 @@ describe("BalanceStore", () => {
 
 		test("posts fit Discord's limits", () => {
 			const long = "x".repeat(40)
-			store.addRound(
+			store.propose(
 				"4",
-				"R".repeat(100),
 				Array.from({ length: 100 }, (_, index) =>
 					hero(`${long} ${index}`, `${"line of text\n".repeat(700)}end`),
 				),
@@ -395,7 +394,7 @@ describe("BalanceStore", () => {
 		})
 
 		test("a deleted message is forgotten, and other failures are shown", () => {
-			store.addRound("4", "Round 1", [theo()])
+			store.propose("4", [theo()])
 			const [post] = poll()
 			handleBot(store, "", { type: "failed", id: post.id, error: "No permission", drop: false })
 			expect(store.noticeStatus().error).toBe("No permission")

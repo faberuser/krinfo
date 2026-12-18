@@ -1,23 +1,22 @@
-import { Pencil } from "lucide-react"
-import Link from "next/link"
 import { notFound } from "next/navigation"
 import ActionForm from "@/app/balance/components/action-form"
 import ChangeText from "@/app/balance/components/change-text"
 import { ServerCorrections, TargetControls, refs } from "@/app/balance/components/controls"
 import CopyButton from "@/app/balance/components/copy-button"
 import { Portrait, Progress, Servers, StageBadge, Time } from "@/app/balance/components/display"
+import Disclosure from "@/app/balance/components/disclosure"
 import Shell from "@/app/balance/components/shell"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Separator } from "@/components/ui/separator"
+import { Textarea } from "@/components/ui/textarea"
 import { commentAction, reviseAction } from "@/lib/balance/actions"
 import { LIMITS } from "@/lib/balance/parse"
 import { balanceStore, requireMember } from "@/lib/balance/session"
 import { KIND_SUFFIX, implementationText, nextStep } from "@/lib/balance/status"
 import { ENVIRONMENT_LABELS, type Environment, type EventView } from "@/lib/balance/types"
 import { diffText } from "@/lib/stats/text-diff"
-
-const TEXTAREA =
-	"w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
 
 function describe({ kind, name, revision, detail }: EventView): string {
 	const server = ENVIRONMENT_LABELS[detail as Environment]?.toLowerCase()
@@ -86,25 +85,26 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 			}
 		>
 			<div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem] lg:grid-rows-[auto_1fr]">
-				<section className="min-w-0 rounded-lg border bg-card">
-					<header className="border-b px-4 py-3">
-						<h2 className="font-semibold">Revision {target.number}</h2>
-						<p className="text-sm text-muted-foreground">
-							Written by {target.authorName}, <Time at={target.createdAt} />, in{" "}
-							<Link href={`/balance/rounds/${target.roundId}`} className="underline">
-								{target.roundTitle}
-							</Link>
-						</p>
-					</header>
-					<div className="space-y-4 p-4">
+				<Card className="min-w-0">
+					<CardHeader className="border-b">
+						<CardTitle>
+							<h2>Revision {target.number}</h2>
+						</CardTitle>
+						<CardDescription>
+							Written by {target.authorName}, <Time at={target.createdAt} />
+						</CardDescription>
+					</CardHeader>
+					<CardContent className="space-y-4">
 						{target.note && <p className="text-sm text-muted-foreground">Note: {target.note}</p>}
 						<ChangeText text={target.body} />
-						<details key={target.number} className="border-t pt-4 text-sm">
-							<summary className="flex w-fit cursor-pointer items-center gap-2 rounded-md border px-3 py-1.5 font-medium hover:bg-accent">
-								<Pencil className="size-4" />
-								Edit as revision {target.number + 1}
-							</summary>
-							<div className="space-y-3 pt-4">
+						<Separator />
+						<Disclosure
+							key={target.number}
+							title={`Edit as revision ${target.number + 1}`}
+							variant="outline"
+							className="text-sm"
+						>
+							<div className="space-y-3">
 								<p className="text-muted-foreground">
 									Saving makes r{target.number + 1}, which needs approval again. Servers keep the
 									revision they have until an owner marks the new one.
@@ -114,14 +114,13 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 									fields={{ refs: refs([target]) }}
 									className="space-y-3"
 								>
-									<textarea
+									<Textarea
 										name="body"
 										defaultValue={target.body}
 										required
 										maxLength={LIMITS.body}
 										rows={Math.min(24, target.body.split("\n").length + 4)}
 										aria-label="Changes"
-										className={TEXTAREA}
 									/>
 									<Input
 										name="note"
@@ -133,41 +132,48 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 									<Button size="sm">{`Save as r${target.number + 1}`}</Button>
 								</ActionForm>
 							</div>
-						</details>
-					</div>
-				</section>
+						</Disclosure>
+					</CardContent>
+				</Card>
 
-				<aside className="space-y-5 rounded-lg border bg-card p-4 lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-					<section className="space-y-3">
-						<h2 className="text-sm font-semibold text-muted-foreground">What&apos;s next</h2>
-						<p className="font-medium">{nextStep(target, required)}</p>
-						<TargetControls target={target} user={user} />
-					</section>
-					{target.status === "approved" && target.stage === "approved" && (
-						<section className="space-y-2 border-t pt-4 text-sm">
-							<h2 className="font-semibold">Implementing this?</h2>
-							<CopyButton text={implementationText([target])}>Copy the changes</CopyButton>
-							<p className="text-muted-foreground">
-								Add this line to the commit: <code className="break-all text-foreground">{line}</code>
-							</p>
-						</section>
-					)}
-					<section className="space-y-3 border-t pt-4">
-						<h2 className="text-sm font-semibold">Progress of r{target.number}</h2>
-						<Progress target={target} required={required} />
-					</section>
-					<section className="space-y-3 border-t pt-4">
-						<h2 className="text-sm font-semibold">Revision on each server</h2>
-						<Servers target={target} />
-						{user.role === "owner" && (
-							<details className="text-sm">
-								<summary className="cursor-pointer text-muted-foreground">Correct a mistake</summary>
-								<div className="pt-3">
-									<ServerCorrections target={target} />
-								</div>
-							</details>
-						)}
-					</section>
+				<aside className="lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+					<Card>
+						<CardContent className="space-y-5">
+							<section className="space-y-3">
+								<h2 className="text-sm font-semibold text-muted-foreground">What&apos;s next</h2>
+								<p className="font-medium">{nextStep(target, required)}</p>
+								<TargetControls target={target} user={user} />
+							</section>
+							{target.status === "approved" && target.stage === "approved" && (
+								<>
+									<Separator />
+									<section className="space-y-2 text-sm">
+										<h2 className="font-semibold">Implementing this?</h2>
+										<CopyButton text={implementationText([target])}>Copy the changes</CopyButton>
+										<p className="text-muted-foreground">
+											Add this line to the commit:{" "}
+											<code className="break-all text-foreground">{line}</code>
+										</p>
+									</section>
+								</>
+							)}
+							<Separator />
+							<section className="space-y-3">
+								<h2 className="text-sm font-semibold">Progress of r{target.number}</h2>
+								<Progress target={target} required={required} />
+							</section>
+							<Separator />
+							<section className="space-y-3">
+								<h2 className="text-sm font-semibold">Revision on each server</h2>
+								<Servers target={target} />
+								{user.role === "owner" && (
+									<Disclosure title="Correct a mistake" className="text-sm">
+										<ServerCorrections target={target} />
+									</Disclosure>
+								)}
+							</section>
+						</CardContent>
+					</Card>
 				</aside>
 
 				<div className="min-w-0 space-y-6">
@@ -175,19 +181,27 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 						<section className="space-y-2">
 							<h2 className="font-semibold">What changed between revisions</h2>
 							{revisions.slice(0, -1).map((revision, index) => (
-								<details key={revision.number} open={index === 0} className="rounded-lg border p-4">
-									<summary className="cursor-pointer text-sm">
-										<span className="font-medium">
-											{`r${revisions[index + 1].number} to r${revision.number}`}
-										</span>{" "}
-										<span className="text-muted-foreground">
-											by {revision.authorName}, <Time at={revision.createdAt} />
-										</span>
-									</summary>
-									<div className="pt-3">
-										<Difference from={revisions[index + 1].body} to={revision.body} />
-									</div>
-								</details>
+								<Card key={revision.number} className="py-3 shadow-none">
+									<CardContent className="px-3">
+										<Disclosure
+											defaultOpen={index === 0}
+											title={
+												<span>
+													<span className="font-medium">
+														{`r${revisions[index + 1].number} to r${revision.number}`}
+													</span>{" "}
+													<span className="text-muted-foreground">
+														by {revision.authorName}, <Time at={revision.createdAt} />
+													</span>
+												</span>
+											}
+										>
+											<div className="px-3 pb-1">
+												<Difference from={revisions[index + 1].body} to={revision.body} />
+											</div>
+										</Disclosure>
+									</CardContent>
+								</Card>
 							))}
 						</section>
 					)}
@@ -195,14 +209,13 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 					<section className="space-y-4">
 						<h2 className="font-semibold">Comments and history</h2>
 						<ActionForm action={commentAction} fields={{ key }} reset className="space-y-2">
-							<textarea
+							<Textarea
 								name="text"
 								required
 								maxLength={LIMITS.comment}
 								rows={3}
 								placeholder="Write a comment"
 								aria-label="Comment"
-								className={TEXTAREA}
 							/>
 							<Button size="sm" variant="outline">
 								Add comment
@@ -211,11 +224,8 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 						<ol className="space-y-3">
 							{store.events(key).map((event) => {
 								const written = WRITTEN.has(event.kind) && event.detail
-								return (
-									<li
-										key={event.id}
-										className={written ? "rounded-lg border bg-card p-3 text-sm" : "px-3 text-sm"}
-									>
+								const entry = (
+									<>
 										<p className={written ? "font-medium" : "text-muted-foreground"}>
 											{describe(event)}{" "}
 											<span className="font-normal text-muted-foreground">
@@ -224,6 +234,17 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 										</p>
 										{written && (
 											<p className="mt-1 break-words whitespace-pre-wrap">{event.detail}</p>
+										)}
+									</>
+								)
+								return (
+									<li key={event.id} className="text-sm">
+										{written ? (
+											<Card className="py-3 shadow-none">
+												<CardContent className="px-3">{entry}</CardContent>
+											</Card>
+										) : (
+											<div className="px-3">{entry}</div>
 										)}
 									</li>
 								)

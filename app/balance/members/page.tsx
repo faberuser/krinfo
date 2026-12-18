@@ -1,9 +1,14 @@
 import ActionForm from "@/app/balance/components/action-form"
 import { Time } from "@/app/balance/components/display"
+import Disclosure from "@/app/balance/components/disclosure"
+import Notice from "@/app/balance/components/notice"
 import Shell from "@/app/balance/components/shell"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import {
 	setNoticeChannelAction,
 	setPingsAction,
@@ -34,40 +39,43 @@ function Panel({
 	children: React.ReactNode
 }) {
 	return (
-		<section className={cn("rounded-lg border bg-card p-4", highlight && "border-amber-500/60")}>
-			<h2 className="font-semibold">{title}</h2>
-			<p className="text-sm text-muted-foreground">{description}</p>
-			<div className="pt-3">{children}</div>
-		</section>
+		<Card className={cn("gap-4", highlight && "border-amber-500/60")}>
+			<CardHeader>
+				<CardTitle>
+					<h2>{title}</h2>
+				</CardTitle>
+				<CardDescription>{description}</CardDescription>
+			</CardHeader>
+			<CardContent className="space-y-3">{children}</CardContent>
+		</Card>
 	)
 }
 
 function Person({ person, children }: { person: BalanceUser; children?: React.ReactNode }) {
 	return (
-		<li className="flex flex-wrap items-center gap-3 py-3">
-			<span
-				aria-hidden="true"
-				className="flex size-9 items-center justify-center rounded-full bg-muted text-sm font-medium"
-			>
-				{[...person.name][0]?.toUpperCase()}
-			</span>
-			<div className="min-w-0 flex-1">
-				<p className="flex flex-wrap items-center gap-2 font-medium">
-					{person.name}
-					<span className="text-sm font-normal text-muted-foreground">@{person.username}</span>
-					{person.role && (
-						<Badge variant={person.role === "member" ? "outline" : "secondary"}>
-							{ROLE_LABELS[person.role]}
-						</Badge>
-					)}
-					{person.role && !person.pings && <Badge variant="outline">Pings off</Badge>}
-				</p>
-				<p className="text-sm text-muted-foreground">
-					{person.role ? CAN[person.role] : `Discord ID ${person.id}`}
-				</p>
-			</div>
-			{children}
-		</li>
+		<Item asChild className="gap-3 px-0 py-3">
+			<li>
+				<ItemMedia>
+					<Avatar aria-hidden="true" size="lg">
+						<AvatarFallback>{[...person.name][0]?.toUpperCase()}</AvatarFallback>
+					</Avatar>
+				</ItemMedia>
+				<ItemContent className="min-w-40">
+					<ItemTitle className="flex-wrap">
+						{person.name}
+						<span className="text-sm font-normal text-muted-foreground">@{person.username}</span>
+						{person.role && (
+							<Badge variant={person.role === "member" ? "outline" : "secondary"}>
+								{ROLE_LABELS[person.role]}
+							</Badge>
+						)}
+						{person.role && !person.pings && <Badge variant="outline">Pings off</Badge>}
+					</ItemTitle>
+					<ItemDescription>{person.role ? CAN[person.role] : `Discord ID ${person.id}`}</ItemDescription>
+				</ItemContent>
+				{children && <ItemActions className="flex-wrap">{children}</ItemActions>}
+			</li>
+		</Item>
 	)
 }
 
@@ -94,7 +102,8 @@ export default async function MembersPage() {
 	const server = store.signInServer()
 	const required = store.requiredApprovals()
 	const discord = store.noticeStatus()
-	const botKey = balanceConfig()?.botKey
+	const config = balanceConfig()!
+	const botKey = config.botKey
 	const reviewers = team.filter((person) => person.role !== "member").length
 	return (
 		<Shell
@@ -110,7 +119,22 @@ export default async function MembersPage() {
 						description="People who signed in with Discord and want to join."
 						highlight={requests.length > 0}
 					>
-						{requests.length === 0 && <p className="text-sm">Nobody is waiting.</p>}
+						{requests.length === 0 && (
+							<div className="space-y-1 text-sm">
+								<p>Nobody is waiting.</p>
+								<p className="text-muted-foreground">
+									{server ? (
+										<>
+											To add someone, send them{" "}
+											<code className="break-all text-foreground">{`${config.siteUrl}/balance`}</code>
+											. They show up here after signing in with Discord.
+										</>
+									) : (
+										"To add people, first set your Discord server under Who can sign in."
+									)}
+								</p>
+							</div>
+						)}
 						<ul className="divide-y">
 							{requests.map((person) => (
 								<Person key={person.id} person={person}>
@@ -125,10 +149,7 @@ export default async function MembersPage() {
 							))}
 						</ul>
 						{declined.length > 0 && (
-							<details className="mt-3 text-sm">
-								<summary className="cursor-pointer text-muted-foreground">
-									{`Declined or removed (${declined.length})`}
-								</summary>
+							<Disclosure title={`Declined or removed (${declined.length})`}>
 								<ul className="divide-y">
 									{declined.map((person) => (
 										<Person key={person.id} person={person}>
@@ -136,7 +157,7 @@ export default async function MembersPage() {
 										</Person>
 									))}
 								</ul>
-							</details>
+							</Disclosure>
 						)}
 					</Panel>
 
@@ -209,17 +230,13 @@ export default async function MembersPage() {
 							/>
 							<Button variant="outline">Save</Button>
 						</ActionForm>
-						{!server && (
-							<p className="mt-3 text-sm text-amber-700 dark:text-amber-300">
-								No server is set, so only owners can sign in.
-							</p>
-						)}
-						<p className="mt-3 text-sm text-muted-foreground">
+						{!server && <Notice kind="warning">No server is set, so only owners can sign in.</Notice>}
+						<p className="text-sm text-muted-foreground">
 							To get the ID, turn on Developer Mode in Discord&apos;s settings, right-click your server
 							and choose Copy Server ID.
 						</p>
 						{server && (
-							<p className="mt-2 text-sm text-muted-foreground">
+							<p className="text-sm text-muted-foreground">
 								This is checked when someone signs in. If they leave the server later, remove them from
 								the team too.
 							</p>
@@ -242,7 +259,7 @@ export default async function MembersPage() {
 							/>
 							<Button variant="outline">Save</Button>
 						</ActionForm>
-						<p className="mt-3 text-sm">
+						<p className="text-sm">
 							{!botKey ? (
 								"The bot can't connect yet: set the same BALANCE_BOT_KEY for this site and the bot."
 							) : !discord.seenAt ? (
@@ -255,10 +272,8 @@ export default async function MembersPage() {
 								</>
 							)}
 						</p>
-						{discord.error && (
-							<p className="mt-3 text-sm text-amber-700 dark:text-amber-300">{discord.error}</p>
-						)}
-						<p className="mt-3 text-sm text-muted-foreground">
+						{discord.error && <Notice kind="warning">{discord.error}</Notice>}
+						<p className="text-sm text-muted-foreground">
 							Pick a private channel: everyone who can see it can read the changes. Leave it empty to stop
 							the posts. Voting from Discord needs the same role as here.
 						</p>
@@ -280,11 +295,11 @@ export default async function MembersPage() {
 							<Button variant="outline">Save</Button>
 						</ActionForm>
 						{reviewers - 1 < required && (
-							<p className="mt-3 text-sm text-amber-700 dark:text-amber-300">
+							<Notice kind="warning">
 								{`Only ${reviewers} can approve, counting owners. If one of them writes a change, the others can't reach ${required}. Add an approver or lower the number.`}
-							</p>
+							</Notice>
 						)}
-						<p className="mt-3 text-sm text-muted-foreground">
+						<p className="text-sm text-muted-foreground">
 							Nobody can approve their own revision, except an owner using Override approval. Changes that
 							are already approved stay approved.
 						</p>

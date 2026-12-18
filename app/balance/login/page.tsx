@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation"
+import Notice from "@/app/balance/components/notice"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { signOutAction } from "@/lib/balance/actions"
@@ -33,11 +34,11 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 			</CardHeader>
 			<CardContent className="space-y-3">
 				{failed && !user && (
-					<p role="alert" className="text-sm text-destructive">
+					<Notice kind="error">
 						{failed === "server"
 							? "Only members of the team's Discord server can sign in. Join it, or try another Discord account."
 							: "Discord sign-in didn't finish. Try again."}
-					</p>
+					</Notice>
 				)}
 				{user ? (
 					<form action={signOutAction}>

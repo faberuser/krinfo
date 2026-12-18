@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useTransition, type FormEvent, type ReactNode } from "react"
+import Notice from "@/app/balance/components/notice"
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -11,6 +12,7 @@ import {
 	AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
 import type { ActionState } from "@/lib/balance/actions"
 
 /** A dialog shown before the action runs. */
@@ -70,9 +72,9 @@ export default function ActionForm({ action, children, fields, className, ask, r
 	}
 
 	const message = error && (
-		<p role="alert" className="mt-2 text-sm text-destructive">
+		<Notice kind="error" className="mt-2">
 			{error}
-		</p>
+		</Notice>
 	)
 
 	return (
@@ -94,14 +96,13 @@ export default function ActionForm({ action, children, fields, className, ask, r
 							<AlertDialogDescription>{ask.description}</AlertDialogDescription>
 						</AlertDialogHeader>
 						{ask.reason && (
-							<textarea
+							<Textarea
 								value={reason}
 								onChange={(event) => setReason(event.target.value)}
 								aria-label={ask.reason}
 								placeholder={ask.reason}
 								rows={4}
 								maxLength={4000}
-								className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
 							/>
 						)}
 						{message}

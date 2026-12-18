@@ -107,20 +107,39 @@ export function TargetControls({ target, user }: { target: TargetView; user: Bal
 	)
 }
 
-export function ApproveAllButton({ targets }: { targets: TargetView[] }) {
+export function ApproveButton({ targets }: { targets: TargetView[] }) {
 	return (
 		<ActionForm
 			action={voteAction}
 			fields={{ refs: refs(targets), verdict: "approve" }}
 			ask={{
-				title: `Approve ${targets.length} changes?`,
+				title: `Approve ${targets.length} ${targets.length === 1 ? "change" : "changes"}?`,
 				description: `You're approving ${names(targets)}.`,
 				confirm: `Approve ${targets.length}`,
 			}}
 		>
 			<Button size="sm">
 				<Check />
-				{`Approve the ${targets.length} I haven't reviewed`}
+				{`Approve ${targets.length}`}
+			</Button>
+		</ActionForm>
+	)
+}
+
+export function WorksButton({ targets }: { targets: TargetView[] }) {
+	return (
+		<ActionForm
+			action={voteAction}
+			fields={{ refs: refs(targets), verdict: "pass" }}
+			ask={{
+				title: `Say that ${targets.length} ${targets.length === 1 ? "change works" : "changes work"} in test?`,
+				description: `You tried ${names(targets)} on the test server and found no problem.`,
+				confirm: targets.length === 1 ? "It works" : "They work",
+			}}
+		>
+			<Button size="sm">
+				<Check />
+				{targets.length === 1 ? "1 works in test" : `${targets.length} work in test`}
 			</Button>
 		</ActionForm>
 	)
@@ -142,7 +161,7 @@ export function OverrideButton({ targets }: { targets: TargetView[] }) {
 			}}
 		>
 			<Button size="sm" variant="secondary">
-				{many ? `Override approval for all ${targets.length}` : "Override approval"}
+				{many ? `Override approval for ${targets.length}` : "Override approval"}
 			</Button>
 		</ActionForm>
 	)
@@ -162,7 +181,7 @@ export function DeployButton({ targets, environment }: { targets: TargetView[]; 
 			}}
 		>
 			<Button size="sm" variant="secondary">
-				{many ? `Mark all ${targets.length} as ${place}` : `Mark as ${place}`}
+				{many ? `Mark ${targets.length} as ${place}` : `Mark as ${place}`}
 			</Button>
 		</ActionForm>
 	)

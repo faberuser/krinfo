@@ -13,7 +13,7 @@ export interface KnownNames {
 	boss: string[]
 }
 
-export const LIMITS = { body: 10_000, note: 200, name: 60, title: 100, comment: 4_000, entries: 100 }
+export const LIMITS = { body: 10_000, note: 200, name: 60, comment: 4_000, entries: 100 }
 
 /** Heroes own the bare name, since some (Apocalypsion, Tyrfas) are also bosses. */
 export function targetKey(kind: TargetKind, name: string): string {

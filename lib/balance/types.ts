@@ -85,8 +85,6 @@ export interface TargetView {
 	authorId: string
 	authorName: string
 	createdAt: number
-	roundId: number
-	roundTitle: string
 	environments: Record<Environment, number | null>
 	votes: Vote[]
 	/** The owner who approved this revision without the usual approvals. */
@@ -100,8 +98,6 @@ export interface RevisionView {
 	note: string
 	authorName: string
 	createdAt: number
-	roundId: number
-	roundTitle: string
 }
 
 export interface EventView {
@@ -111,15 +107,6 @@ export interface EventView {
 	name: string
 	detail: string
 	createdAt: number
-}
-
-export interface RoundView {
-	id: number
-	title: string
-	authorName: string
-	createdAt: number
-	/** Newest revision of each target within this round. */
-	items: RevisionRef[]
 }
 
 export interface RevisionRef {

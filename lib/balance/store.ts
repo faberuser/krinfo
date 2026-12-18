@@ -15,7 +15,6 @@ import {
 	type RevisionStatus,
 	type RevisionView,
 	type Role,
-	type RoundView,
 	type TargetView,
 	type Verdict,
 } from "@/lib/balance/types"
@@ -36,6 +35,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 	expires_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+-- What was submitted together. Not shown anywhere: every change stands on its own.
 CREATE TABLE IF NOT EXISTS rounds (
 	id INTEGER PRIMARY KEY,
 	title TEXT NOT NULL,
@@ -405,7 +405,7 @@ export class BalanceStore {
 		)
 	}
 
-	/** Turn new events into posts: one for all changes of a round or a deployment, not one each. */
+	/** Turn new events into posts: one for all changes that took the same step together, not one each. */
 	private collectNotices(now: number) {
 		const events = this.all<{
 			id: number
@@ -415,10 +415,8 @@ export class BalanceStore {
 			kind: string
 			detail: string
 			created_at: number
-			round_id: number
 		}>(
-			`SELECT e.*, r.round_id FROM events e JOIN revisions r ON r.target = e.target AND r.number = e.number
-			WHERE e.id > ? ORDER BY e.id`,
+			"SELECT * FROM events WHERE id > ? ORDER BY id",
 			Number(this.setting("notice_cursor") ?? 0),
 		)
 		const last = events.at(-1)
@@ -439,17 +437,16 @@ export class BalanceStore {
 			)
 			// Skip what later events already overtook.
 			let kind: NoticeKind | undefined
-			let group = `${event.round_id}`
+			let group = ""
 			if (event.kind === "proposed" && newest && target.stage === "review") {
 				kind = "review"
-				group += ` ${event.user_id}`
+				group = event.user_id
 			} else if (event.kind === "changes" && newest && target.stage === "review" && voted) kind = "changes"
 			else if (event.kind === "fail" && newest && voted) kind = "fail"
 			else if ((event.kind === "approved" || event.kind === "override") && newest && target.stage === "approved")
 				kind = "approved"
 			else if (event.kind === "deployed" && newest && target.stage === event.detail) {
 				kind = target.stage as Environment
-				group = ""
 			}
 			if (!kind) continue
 			const answer = kind === "changes" || kind === "fail"
@@ -546,9 +543,6 @@ export class BalanceStore {
 
 	targets(): TargetView[] {
 		const users = new Map(this.all<UserRow>("SELECT * FROM users").map((row) => [row.id, this.toUser(row)]))
-		const rounds = new Map(
-			this.all<{ id: number; title: string }>("SELECT id, title FROM rounds").map((row) => [row.id, row.title]),
-		)
 		const revisions = new Map(
 			this.all<RevisionRow>(
 				"SELECT r.* FROM revisions r WHERE number = (SELECT MAX(number) FROM revisions WHERE target = r.target)",
@@ -589,8 +583,6 @@ export class BalanceStore {
 					authorId: revision.author_id,
 					authorName: users.get(revision.author_id)!.name,
 					createdAt: revision.created_at,
-					roundId: revision.round_id,
-					roundTitle: rounds.get(revision.round_id)!,
 					environments,
 					overriddenBy: revision.overridden_by && users.get(revision.overridden_by)!.name,
 					votes: (votes.get(`${target.key}\n${revision.number}`) ?? []).map((vote) => {
@@ -613,9 +605,8 @@ export class BalanceStore {
 	}
 
 	revisions(key: string): RevisionView[] {
-		return this.all<RevisionRow & { author: string; title: string }>(
-			`SELECT r.*, u.name AS author, o.title FROM revisions r JOIN users u ON u.id = r.author_id
-			JOIN rounds o ON o.id = r.round_id WHERE r.target = ? ORDER BY r.number DESC`,
+		return this.all<RevisionRow & { author: string }>(
+			`SELECT r.*, u.name AS author FROM revisions r JOIN users u ON u.id = r.author_id WHERE r.target = ? ORDER BY r.number DESC`,
 			key,
 		).map((row) => ({
 			number: row.number,
@@ -624,8 +615,6 @@ export class BalanceStore {
 			note: row.note,
 			authorName: row.author,
 			createdAt: row.created_at,
-			roundId: row.round_id,
-			roundTitle: row.title,
 		}))
 	}
 
@@ -647,25 +636,6 @@ export class BalanceStore {
 			name: row.name,
 			detail: row.detail,
 			createdAt: row.created_at,
-		}))
-	}
-
-	rounds(): RoundView[] {
-		const items = Map.groupBy(
-			this.all<{ round_id: number; target: string; number: number }>(
-				`SELECT round_id, target, MAX(number) AS number FROM revisions
-				GROUP BY round_id, target ORDER BY MIN(rowid)`,
-			),
-			(row) => row.round_id,
-		)
-		return this.all<{ id: number; title: string; name: string; created_at: number }>(
-			"SELECT r.*, u.name FROM rounds r JOIN users u ON u.id = r.author_id ORDER BY r.id DESC",
-		).map((row) => ({
-			id: row.id,
-			title: row.title,
-			authorName: row.name,
-			createdAt: row.created_at,
-			items: (items.get(row.id) ?? []).map(({ target, number }) => ({ key: target, number })),
 		}))
 	}
 
@@ -694,6 +664,11 @@ export class BalanceStore {
 		return target
 	}
 
+	private newRound(authorId: string): number {
+		const sql = "INSERT INTO rounds (title, author_id, created_at) VALUES ('', ?, ?)"
+		return Number(this.run(sql, authorId, Date.now()).lastInsertRowid)
+	}
+
 	private insertRevision(ref: RevisionRef, roundId: number, authorId: string, body: string, note: string) {
 		this.run(
 			`INSERT INTO revisions (target, number, round_id, author_id, body, note, created_at)
@@ -713,21 +688,13 @@ export class BalanceStore {
 	 * Add one revision per entry. `expected` is each target's newest revision when the author
 	 * reviewed the import (0 for a new one), so nobody's later work is replaced unseen.
 	 */
-	addRound(actorId: string, roundTitle: string, entries: (ProposalEntry & { expected: number })[]): number {
-		const title = checkText(roundTitle, "The round's name", LIMITS.title)
+	propose(actorId: string, entries: (ProposalEntry & { expected: number })[]) {
 		if (!Array.isArray(entries) || !entries.length) throw new BalanceError("Add at least one hero or boss.")
 		if (entries.length > LIMITS.entries)
-			throw new BalanceError(`A round can have at most ${LIMITS.entries} entries.`)
-		return this.write(() => {
+			throw new BalanceError(`Submit at most ${LIMITS.entries} changes at once.`)
+		this.write(() => {
 			const actor = this.actor(actorId)
-			const roundId = Number(
-				this.run(
-					"INSERT INTO rounds (title, author_id, created_at) VALUES (?, ?, ?)",
-					title,
-					actor.id,
-					Date.now(),
-				).lastInsertRowid,
-			)
+			const roundId = this.newRound(actor.id)
 			const seen = new Set<string>()
 			for (const entry of entries) {
 				if (!TARGET_KINDS.includes(entry.kind)) throw new BalanceError("Unknown entry type.")
@@ -736,7 +703,7 @@ export class BalanceStore {
 				const body = checkText(entry.body, `${name}'s text`, LIMITS.body)
 				const note = checkText(entry.note, `${name}'s note`, LIMITS.note, false)
 				const key = targetKey(entry.kind, name)
-				if (seen.has(key)) throw new BalanceError(`${name} is in this round twice. Merge the two entries.`)
+				if (seen.has(key)) throw new BalanceError(`${name} is listed twice. Merge the two entries.`)
 				seen.add(key)
 				const latest = this.get<{ number: number | null }>(
 					"SELECT MAX(number) AS number FROM revisions WHERE target = ?",
@@ -750,7 +717,6 @@ export class BalanceStore {
 				this.run("INSERT INTO targets VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING", key, entry.kind, name)
 				this.insertRevision({ key, number: number + 1 }, roundId, actor.id, body, note)
 			}
-			return roundId
 		})
 	}
 
@@ -762,7 +728,8 @@ export class BalanceStore {
 			const target = this.current(ref)
 			if (target.body === body && target.note === note)
 				throw new BalanceError("Nothing changed from the current revision.")
-			this.insertRevision({ key: target.key, number: target.number + 1 }, target.roundId, actor.id, body, note)
+			const next = { key: target.key, number: target.number + 1 }
+			this.insertRevision(next, this.newRound(actor.id), actor.id, body, note)
 		})
 	}
 

@@ -1,28 +1,18 @@
 import { ArrowRight, ChevronRight } from "lucide-react"
 import Link from "next/link"
-import { DeployButton } from "@/app/balance/components/controls"
-import CopyButton from "@/app/balance/components/copy-button"
-import { Portrait, STAGE_DOTS, Servers } from "@/app/balance/components/display"
+import ChangeText from "@/app/balance/components/change-text"
+import { TargetControls } from "@/app/balance/components/controls"
+import { Portrait, STAGE_DOTS, Servers, StageBadge } from "@/app/balance/components/display"
 import HowItWorks from "@/app/balance/components/how-it-works"
+import Nothing from "@/app/balance/components/nothing"
+import PickList from "@/app/balance/components/pick-list"
 import Shell from "@/app/balance/components/shell"
 import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { TARGET_KINDS, type TargetKind } from "@/lib/balance/parse"
 import { balanceStore, requireMember } from "@/lib/balance/session"
-import {
-	KIND_SUFFIX,
-	implementationText,
-	needsReview,
-	needsRewrite,
-	needsTesting,
-	nextStep,
-} from "@/lib/balance/status"
-import {
-	NEXT_ENVIRONMENT,
-	PIPELINE,
-	STAGE_LABELS,
-	type BalanceUser,
-	type Stage,
-	type TargetView,
-} from "@/lib/balance/types"
+import { KIND_SUFFIX, approvedBy, needsReview, needsRewrite, needsTesting, nextStep } from "@/lib/balance/status"
+import { PIPELINE, STAGE_LABELS, type BalanceUser, type Stage, type TargetView } from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
 
 const changes = (count: number) => `${count} ${count === 1 ? "change" : "changes"}`
@@ -53,7 +43,7 @@ function tasks(user: BalanceUser, targets: TargetView[], requests: number) {
 
 function TargetRow({ target, required }: { target: TargetView; required: number }) {
 	return (
-		<li className="relative grid items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-accent/50 md:grid-cols-[14rem_1fr_15rem_1rem]">
+		<div className="relative grid items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-accent/50 md:grid-cols-[14rem_1fr_15rem_1rem]">
 			<div className="flex items-center gap-3">
 				<Portrait kind={target.kind} name={target.name} />
 				<div className="min-w-0">
@@ -65,25 +55,78 @@ function TargetRow({ target, required }: { target: TargetView; required: number 
 						{KIND_SUFFIX[target.kind]}
 					</Link>
 					<p className="truncate text-xs text-muted-foreground">
-						Revision {target.number}, {target.roundTitle}
+						Revision {target.number} by {target.authorName}
 					</p>
 				</div>
 			</div>
 			<p className="text-sm">{nextStep(target, required)}</p>
 			<Servers target={target} />
 			<ChevronRight aria-hidden="true" className="hidden size-4 text-muted-foreground md:block" />
-		</li>
+		</div>
 	)
 }
 
-export default async function BoardPage({ searchParams }: { searchParams: Promise<{ show?: string | string[] }> }) {
-	const { show } = await searchParams
-	const user = await requireMember(
-		typeof show === "string" ? `/balance?show=${encodeURIComponent(show)}` : "/balance",
+/** One change with its whole text, for reading and voting on several in a row. */
+function TargetCard({ target, required, user }: { target: TargetView; required: number; user: BalanceUser }) {
+	const approved = approvedBy(target)
+	const href = `/balance/p/${encodeURIComponent(target.key)}`
+	return (
+		<article>
+			<header className="flex flex-wrap items-center gap-3 border-b px-4 py-3">
+				<Portrait kind={target.kind} name={target.name} />
+				<div>
+					<h3 className="font-semibold">
+						<Link href={href} className="hover:underline">
+							{target.name}
+							{KIND_SUFFIX[target.kind]}
+						</Link>
+					</h3>
+					<p className="text-xs text-muted-foreground">
+						Revision {target.number} by {target.authorName}
+						{target.note && `, ${target.note}`}
+					</p>
+				</div>
+				<div className="ml-auto">
+					<StageBadge stage={target.stage} />
+				</div>
+			</header>
+			<div className="grid gap-4 p-4 lg:grid-cols-[1fr_18rem] lg:gap-8">
+				<ChangeText text={target.body} />
+				<div className="space-y-3 border-t pt-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6">
+					<div className="text-sm">
+						<p className="font-medium">{nextStep(target, required)}</p>
+						{approved && <p className="text-muted-foreground">{approved}</p>}
+					</div>
+					<TargetControls target={target} user={user} />
+					<Link href={href} className="block text-sm text-muted-foreground underline">
+						Comments, history and editing
+					</Link>
+				</div>
+			</div>
+		</article>
 	)
+}
+
+const KIND_LABELS: Record<TargetKind, string> = { hero: "Heroes", boss: "Bosses", other: "Other" }
+
+/** The address of the board with these filters. */
+function boardPath(show: string | null, kind: string | null): string {
+	const query = new URLSearchParams({ ...(show && { show }), ...(kind && { kind }) }).toString()
+	return query ? `/balance?${query}` : "/balance"
+}
+
+interface BoardPageProps {
+	searchParams: Promise<{ show?: string | string[]; kind?: string | string[] }>
+}
+
+export default async function BoardPage({ searchParams }: BoardPageProps) {
+	const { show, kind: askedKind } = await searchParams
+	const kind = TARGET_KINDS.find((each) => each === askedKind) ?? null
+	const user = await requireMember(boardPath(typeof show === "string" ? show : null, kind))
 	const store = balanceStore()
 	const required = store.requiredApprovals()
-	const targets = store.targets()
+	const everything = store.targets()
+	const targets = everything.filter((target) => !kind || target.kind === kind)
 	const requests = user.role === "owner" ? store.people(user.id).requests.length : 0
 
 	const personal: Record<string, { label: string; test: (target: TargetView) => boolean }> = {
@@ -107,22 +150,23 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
 						items: targets.filter((target) => target.stage === stage),
 					}))
 					.filter((group) => filter || group.items.length)
-	const todo = tasks(user, targets, requests)
+	const todo = tasks(user, everything, requests)
 	const closed = targets.filter((target) => target.stage === "closed").length
 
-	if (!targets.length)
+	if (!everything.length)
 		return (
 			<Shell user={user} active="/balance" title="Balance board">
-				<div className="space-y-4 rounded-lg border border-dashed py-12 text-center">
-					<p className="text-muted-foreground">No balance changes have been proposed yet.</p>
+				<Nothing text="No balance changes have been proposed yet.">
 					<Button asChild>
-						<Link href="/balance/new">Start the first round</Link>
+						<Link href="/balance/new">Propose the first change</Link>
 					</Button>
-				</div>
+				</Nothing>
 				{requests > 0 && (
-					<Link href="/balance/members" className="block text-sm underline">
-						{requests} {requests === 1 ? "person is" : "people are"} asking for access
-					</Link>
+					<Button asChild variant="link" className="px-0">
+						<Link href="/balance/members">
+							{requests} {requests === 1 ? "person is" : "people are"} asking for access
+						</Link>
+					</Button>
 				)}
 				<HowItWorks open />
 			</Shell>
@@ -135,108 +179,128 @@ export default async function BoardPage({ searchParams }: { searchParams: Promis
 			title="Balance board"
 			description="Every balance change, from proposal to live."
 		>
-			<section aria-labelledby="todo" className="rounded-lg border bg-card p-4">
-				<h2 id="todo" className="font-semibold">
-					Your turn
-				</h2>
-				{todo.length ? (
-					<ul className="mt-3 flex flex-wrap gap-2">
-						{todo.map((task) => (
-							<li key={task.href}>
-								<Button asChild variant="outline" size="sm">
-									<Link href={task.href}>
-										{task.text}
-										<ArrowRight />
+			<Card className="gap-3 py-4">
+				<CardHeader>
+					<CardTitle>
+						<h2>Your turn</h2>
+					</CardTitle>
+				</CardHeader>
+				<CardContent>
+					{todo.length ? (
+						<ul className="flex flex-wrap gap-2">
+							{todo.map((task) => (
+								<li key={task.href}>
+									<Button asChild variant="outline" size="sm">
+										<Link href={task.href}>
+											{task.text}
+											<ArrowRight />
+										</Link>
+									</Button>
+								</li>
+							))}
+						</ul>
+					) : (
+						<p className="text-sm text-muted-foreground">Nothing is waiting for you.</p>
+					)}
+				</CardContent>
+			</Card>
+
+			<nav aria-label="Filter the board" className="space-y-3">
+				<ul className="flex flex-wrap gap-1">
+					{[null, ...TARGET_KINDS].map((each) => {
+						const count = everything.filter((target) => !each || target.kind === each).length
+						if (!count && each !== kind) return null
+						return (
+							<li key={each ?? "all"}>
+								<Button asChild size="sm" variant={each === kind ? "secondary" : "ghost"}>
+									<Link
+										href={boardPath(filter, each)}
+										aria-current={each === kind ? "true" : undefined}
+									>
+										{each ? KIND_LABELS[each] : "All"}
+										<span className="text-muted-foreground">{count}</span>
 									</Link>
 								</Button>
 							</li>
-						))}
-					</ul>
-				) : (
-					<p className="mt-1 text-sm text-muted-foreground">Nothing is waiting for you.</p>
-				)}
-			</section>
-
-			<nav aria-label="Filter by stage" className="space-y-3">
+						)
+					})}
+				</ul>
 				<ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
 					{PIPELINE.map(({ stage, hint }) => {
 						const active = filter === stage
 						return (
 							<li key={stage}>
-								<Link
-									href={active ? "/balance" : `/balance?show=${stage}`}
-									aria-current={active ? "true" : undefined}
+								<Card
 									className={cn(
-										"block h-full rounded-lg border p-3 hover:bg-accent/50",
+										"h-full gap-0 py-0 shadow-none hover:bg-accent/50",
 										active && "border-primary bg-accent",
 									)}
 								>
-									<span className="flex items-center gap-2 text-sm font-medium">
-										<span
-											aria-hidden="true"
-											className={cn("size-2 rounded-full", STAGE_DOTS[stage])}
-										/>
-										{STAGE_LABELS[stage]}
-									</span>
-									<span className="mt-1 block text-2xl font-semibold">
-										{targets.filter((target) => target.stage === stage).length}
-									</span>
-									<span className="text-xs text-muted-foreground">{hint}</span>
-								</Link>
+									<Link
+										href={boardPath(active ? null : stage, kind)}
+										aria-current={active ? "true" : undefined}
+										className="block h-full rounded-xl p-3"
+									>
+										<span className="flex items-center gap-2 text-sm font-medium">
+											<span
+												aria-hidden="true"
+												className={cn("size-2 rounded-full", STAGE_DOTS[stage])}
+											/>
+											{STAGE_LABELS[stage]}
+										</span>
+										<span className="mt-1 block text-2xl font-semibold">
+											{targets.filter((target) => target.stage === stage).length}
+										</span>
+										<span className="text-xs text-muted-foreground">{hint}</span>
+									</Link>
+								</Card>
 							</li>
 						)
 					})}
 				</ol>
-				<p className="flex flex-wrap gap-4 text-sm">
+				<div className="flex flex-wrap gap-2 empty:hidden">
 					{filter && (
-						<Link href="/balance" className="underline">
-							Show all changes
-						</Link>
+						<Button asChild size="sm" variant="outline">
+							<Link href={boardPath(null, kind)}>Show all stages</Link>
+						</Button>
 					)}
 					{closed > 0 && filter !== "closed" && (
-						<Link href="/balance?show=closed" className="text-muted-foreground underline">
-							Show {closed} closed
-						</Link>
+						<Button asChild size="sm" variant="ghost">
+							<Link href={boardPath("closed", kind)}>Show {closed} closed</Link>
+						</Button>
 					)}
-				</p>
+				</div>
 			</nav>
 
 			{groups.map((group) => {
-				const next = NEXT_ENVIRONMENT[group.id as Stage]
+				const full = Object.hasOwn(personal, group.id)
 				return (
 					<section key={group.id} aria-labelledby={`group-${group.id}`} className="space-y-2">
-						<div className="flex flex-wrap items-center justify-between gap-2">
-							<h2 id={`group-${group.id}`} className="font-semibold">
-								{group.label}{" "}
-								<span className="font-normal text-muted-foreground">{group.items.length}</span>
-							</h2>
-							{group.items.length > 0 && (
-								<div className="flex flex-wrap gap-2">
-									{group.id === "approved" && (
-										<CopyButton text={implementationText(group.items)}>
-											Copy all to implement
-										</CopyButton>
-									)}
-									{filter && user.role === "owner" && next && (
-										<DeployButton targets={group.items} environment={next} />
-									)}
-								</div>
-							)}
-						</div>
+						<h2 id={`group-${group.id}`} className="font-semibold">
+							{group.label}{" "}
+							<span className="font-normal text-muted-foreground">{group.items.length}</span>
+						</h2>
 						{group.items.length ? (
-							<ul className="divide-y overflow-hidden rounded-lg border">
-								{group.items.map((target) => (
-									<TargetRow key={target.key} target={target} required={required} />
-								))}
-							</ul>
+							<PickList
+								user={user}
+								label={group.label}
+								cards={full}
+								items={group.items.map((target) => ({
+									target,
+									content: full ? (
+										<TargetCard target={target} required={required} user={user} />
+									) : (
+										<TargetRow target={target} required={required} />
+									),
+								}))}
+							/>
 						) : (
-							<p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-								Nothing here right now.
-							</p>
+							<Nothing text="Nothing here right now." />
 						)}
 					</section>
 				)
 			})}
+			{!groups.length && <Nothing text="Nothing here right now." />}
 			<HowItWorks />
 		</Shell>
 	)

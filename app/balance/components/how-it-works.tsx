@@ -1,7 +1,10 @@
+import Disclosure from "@/app/balance/components/disclosure"
+import { Separator } from "@/components/ui/separator"
+
 const STEPS = [
 	[
 		"Propose",
-		"Paste the Discord post into a new round. Each hero or boss becomes its own proposal, starting at revision 1 (r1).",
+		"Write a change, or paste a Discord post with several. Each hero or boss is its own item, starts at revision 1 (r1) and moves ahead without waiting for the others.",
 	],
 	[
 		"Review",
@@ -23,9 +26,8 @@ const ROLES = [
 
 export default function HowItWorks({ open = false }: { open?: boolean }) {
 	return (
-		<details open={open} className="rounded-lg border p-4 text-sm">
-			<summary className="cursor-pointer font-medium">How it works</summary>
-			<ol className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+		<Disclosure title="How it works" defaultOpen={open} variant="outline" className="text-sm">
+			<ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
 				{STEPS.map(([title, text], index) => (
 					<li key={title}>
 						<p className="font-medium">
@@ -35,7 +37,8 @@ export default function HowItWorks({ open = false }: { open?: boolean }) {
 					</li>
 				))}
 			</ol>
-			<ul className="mt-4 space-y-1 border-t pt-4">
+			<Separator className="my-4" />
+			<ul className="space-y-1">
 				{ROLES.map(([role, text]) => (
 					<li key={role}>
 						<span className="font-medium">{role}</span>{" "}
@@ -43,6 +46,6 @@ export default function HowItWorks({ open = false }: { open?: boolean }) {
 					</li>
 				))}
 			</ul>
-		</details>
+		</Disclosure>
 	)
 }

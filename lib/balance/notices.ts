@@ -173,7 +173,7 @@ export class NoticeWriter {
 		if (!revision) return ""
 		const before = revisions.find((entry) => entry.number === number - 1)
 		const diff = before && lineDiff(before.body, revision.body)
-		const about = `By ${plain(revision.authorName)} in ${plain(revision.roundTitle)}`
+		const about = `By ${plain(revision.authorName)}`
 		return [
 			revision.note ? `${about} (${plain(revision.note)})` : about,
 			diff ? `Changes since r${number - 1}:\n${codeBlock(diff, "diff")}` : codeBlock(revision.body),
@@ -258,16 +258,14 @@ export class NoticeWriter {
 		}
 
 		const count = `${refs.length} changes`
-		const round = current[0]?.roundTitle ?? this.targets.get(refs[0]?.key)?.roundTitle ?? ""
 		const titles: Record<Exclude<Notice["kind"], "hello" | "changes" | "fail">, string> = {
-			review: `${round}: ${count} to review`,
+			review: `${count} to review`,
 			approved: `Ready to implement: ${count}`,
 			test: `On the test server: ${count}`,
 			staging: `On staging: ${count}`,
 			live: `Live: ${count}`,
 		}
 		const kind = notice.kind as keyof typeof titles
-		const roundId = current[0]?.roundId
 		const votable = current.filter((target) => target.stage === kind)
 		message.embed = {
 			title: clip(plain(titles[kind]), 256),
@@ -279,7 +277,7 @@ export class NoticeWriter {
 		const buttons: BotButton[] = []
 		if (kind === "review" && votable.length)
 			buttons.push({ label: "Approve all", id: `all:${notice.id}`, style: "success" })
-		buttons.push(MINE, this.open(roundId ? `${this.siteUrl}/balance/rounds/${roundId}` : undefined))
+		buttons.push(MINE, this.open(`${this.siteUrl}/balance?show=${kind}`))
 		message.rows.push(buttons)
 		return message
 	}
