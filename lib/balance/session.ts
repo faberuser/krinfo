@@ -1,0 +1,38 @@
+import "server-only"
+import { cookies } from "next/headers"
+import { notFound, redirect } from "next/navigation"
+import { cache } from "react"
+import { balanceConfig } from "@/lib/balance/config"
+import { BalanceStore } from "@/lib/balance/store"
+import type { BalanceUser } from "@/lib/balance/types"
+
+export const SESSION_COOKIE = "krinfo-balance"
+export const STATE_COOKIE = "krinfo-balance-state"
+
+// Next bundles routes separately and reloads modules in development; keep one connection.
+const shared = globalThis as typeof globalThis & { balanceStore?: BalanceStore }
+
+export function balanceStore(): BalanceStore {
+	const config = balanceConfig()
+	if (!config) notFound()
+	return (shared.balanceStore ??= new BalanceStore(config.database, config.owners))
+}
+
+export const signedInUser = cache(async (): Promise<BalanceUser | null> => {
+	const token = (await cookies()).get(SESSION_COOKIE)?.value
+	const store = balanceStore()
+	return token ? store.sessionUser(token) : null
+})
+
+/** Every balance page calls this first. Anyone without a role is sent to the sign-in page. */
+export async function requireMember(): Promise<BalanceUser> {
+	const user = await signedInUser()
+	if (!user?.role) redirect("/balance/login")
+	return user
+}
+
+export async function requireOwner(): Promise<BalanceUser> {
+	const user = await requireMember()
+	if (user.role !== "owner") notFound()
+	return user
+}

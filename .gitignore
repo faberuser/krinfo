@@ -40,6 +40,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# Balance board database and backups
+/data/
+
 # Python tooling caches
 __pycache__/
 *.py[cod]
