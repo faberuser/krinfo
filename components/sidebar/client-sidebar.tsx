@@ -16,7 +16,7 @@ import {
 	useSidebar,
 } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { Home, Newspaper, UserRound, Amphora, ShieldHalf, Calculator, Users } from "lucide-react"
+import { Home, Newspaper, UserRound, Amphora, ShieldHalf, Calculator, Users, Scale } from "lucide-react"
 // import { BarChart2 } from "lucide-react"
 import Link from "next/link"
 import { ModeToggle } from "@/components/theme-toggle"
@@ -39,13 +39,17 @@ export const items = [
 	// { title: "Stats", url: "/stats", icon: BarChart2 },
 ]
 
+// Only for people on the balance team, so it isn't part of `items`.
+export const balanceItem = { title: "Balance", url: "/balance", icon: Scale }
+
 interface ClientSidebarProps {
 	searchData: SearchData
+	showBalance: boolean
 }
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || ""
 
-export default function ClientSidebar({ searchData }: ClientSidebarProps) {
+export default function ClientSidebar({ searchData, showBalance }: ClientSidebarProps) {
 	const pathname = usePathname()
 	const router = useRouter()
 	const { resolvedTheme } = useTheme()
@@ -95,7 +99,7 @@ export default function ClientSidebar({ searchData }: ClientSidebarProps) {
 				<SidebarGroup className="py-0">
 					<SidebarGroupContent>
 						<SidebarMenu>
-							{items.map((item) => {
+							{(showBalance ? [...items, balanceItem] : items).map((item) => {
 								// These pages carry large data sets. Prefetch only after navigation intent.
 								const prefetchOnIntent = item.url === "/stats" || item.url === "/team-builder"
 								const isActive =

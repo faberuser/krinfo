@@ -14,7 +14,7 @@ import CompareToggle from "@/components/compare/compare-toggle"
 import { useCompareMode } from "@/hooks/use-compare-mode"
 import Notification from "@/components/notification"
 
-export default function SidebarInsetClient({ children }: { children: React.ReactNode }) {
+export default function SidebarInsetClient({ children, showBalance }: { children: React.ReactNode; showBalance: boolean }) {
 	const router = useRouter()
 	const pathname = usePathname()
 	const { version, setVersion } = useDataVersion()
@@ -81,7 +81,7 @@ export default function SidebarInsetClient({ children }: { children: React.React
 						)}
 					</div>
 					<div className="col-start-3 row-start-1 justify-self-end md:hidden">
-						<MobileMenu />
+						<MobileMenu showBalance={showBalance} />
 					</div>
 				</div>
 				<main className="w-full">{children}</main>

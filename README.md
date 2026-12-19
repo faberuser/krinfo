@@ -173,8 +173,8 @@ they have no server to run this endpoint.
 
 ## Balance Board
 
-A private page at `/balance` where the sprk team proposes, approves and tracks balance changes. It isn't linked in the menu and
-answers 404 until all its settings below are set. It needs a server, so the GitHub Pages export leaves it out.
+A private page at `/balance` where the sprk team proposes, approves and tracks balance changes. Only people on the team see it in
+the menu, and it answers 404 until all its settings below are set. It needs a server, so the GitHub Pages export leaves it out.
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), open an application (the bot's works), then
    **OAuth2**. Add the redirect `https://<your site>/api/balance/callback` and copy the client ID and client secret.

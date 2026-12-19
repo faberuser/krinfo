@@ -9,6 +9,7 @@ import {
 	nextStep,
 	voters,
 } from "@/lib/balance/status"
+import { diffRevisions } from "@/lib/balance/revision-diff"
 import type { BalanceStore } from "@/lib/balance/store"
 import {
 	STAGE_LABELS,
@@ -78,7 +79,7 @@ function codeBlock(text: string, language = ""): string {
 export function lineDiff(from: string, to: string): string | null {
 	const a = from.split("\n")
 	const b = to.split("\n")
-	if (a.length * b.length > 250_000) return null
+	if (a.length * b.length > 250_000 || !diffRevisions(from, to)) return null
 	const table = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1))
 	for (let i = a.length - 1; i >= 0; i--)
 		for (let j = b.length - 1; j >= 0; j--)
