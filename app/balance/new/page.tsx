@@ -1,10 +1,10 @@
 import Shell from "@/app/balance/components/shell"
 import ProposeForm from "@/app/balance/new/propose-form"
 import { knownNames } from "@/lib/balance/names"
-import { balanceStore, requireMember } from "@/lib/balance/session"
+import { balanceStore, requireEditor } from "@/lib/balance/session"
 
 export default async function ProposePage() {
-	const user = await requireMember("/balance/new")
+	const user = await requireEditor("/balance/new")
 	const store = balanceStore()
 	const existing = Object.fromEntries(
 		store.targets().map(({ key, number, stage, authorName }) => [key, { number, stage, authorName }]),

@@ -11,8 +11,8 @@ interface DiscordUser {
 	global_name: string | null
 }
 
-/** Who signed in, and whether they are in the given Discord server. */
-async function discordUser(code: string, config: BalanceConfig, serverId: string | null) {
+/** Who signed in, and why they may not: they aren't in the Discord server, or lack the role there. */
+async function discordUser(code: string, config: BalanceConfig, serverId: string | null, roleId: string | null) {
 	const signal = AbortSignal.timeout(15_000)
 	const token = await fetch("https://discord.com/api/v10/oauth2/token", {
 		method: "POST",
@@ -38,12 +38,14 @@ async function discordUser(code: string, config: BalanceConfig, serverId: string
 	if (!profile.ok) throw new Error(`Discord refused the profile request (${profile.status})`)
 	const user = (await profile.json()) as DiscordUser
 	if (!/^\d+$/.test(user.id)) throw new Error("Discord returned an unexpected profile")
-	if (!serverId) return { user, inServer: false }
+	if (!serverId) return { user, refused: "server" }
 	const membership = await read(`/guilds/${serverId}/member`)
 	// Owners get in anyway, so a wrong server ID can always be corrected.
 	if (!membership.ok && membership.status !== 404 && !config.owners.has(user.id))
 		throw new Error(`Discord refused the membership request (${membership.status})`)
-	return { user, inServer: membership.ok }
+	if (!membership.ok) return { user, refused: "server" }
+	const { roles } = (await membership.json()) as { roles?: string[] }
+	return { user, refused: roleId && !roles?.includes(roleId) ? "role" : null }
 }
 
 export async function GET(request: NextRequest) {
@@ -58,15 +60,15 @@ export async function GET(request: NextRequest) {
 	if (code && state && state === request.cookies.get(STATE_COOKIE)?.value) {
 		try {
 			const store = balanceStore()
-			const { user, inServer } = await discordUser(code, config, store.signInServer())
+			const { user, refused } = await discordUser(code, config, store.signInServer(), store.signInRole())
 			// Nothing is saved about people who are turned away here.
-			if (inServer || store.isOwner(user.id))
+			if (!refused || store.isOwner(user.id))
 				token = store.signIn({
 					id: user.id,
 					username: user.username,
 					name: user.global_name || user.username,
 				})
-			else failure = "server"
+			else failure = refused
 		} catch (error) {
 			console.error("Balance sign-in failed:", error)
 		}

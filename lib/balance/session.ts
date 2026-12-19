@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation"
 import { cache } from "react"
 import { balanceConfig } from "@/lib/balance/config"
 import { withReturn } from "@/lib/balance/return-path"
+import { canEdit } from "@/lib/balance/status"
 import { BalanceStore } from "@/lib/balance/store"
 import type { BalanceUser } from "@/lib/balance/types"
 
@@ -33,6 +34,13 @@ export const signedInUser = cache(async (): Promise<BalanceUser | null> => {
 export async function requireMember(path: string): Promise<BalanceUser> {
 	const user = await signedInUser()
 	if (!user?.role) redirect(withReturn("/balance/login", path))
+	return user
+}
+
+/** For pages that only make sense to people who can change something. Viewers go to the board. */
+export async function requireEditor(path: string): Promise<BalanceUser> {
+	const user = await requireMember(path)
+	if (!canEdit(user)) redirect("/balance")
 	return user
 }
 

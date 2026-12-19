@@ -190,8 +190,13 @@ BALANCE_OWNER_IDS=
 `BALANCE_SITE_URL` must be the address people use, because Discord returns them there. `BALANCE_OWNER_IDS` is a comma-separated
 list of Discord user IDs. Everything else is set by owners on the **Members** page and applies without a restart:
 
-- **Who can sign in**: the ID of the Discord server whose members may sign in. Until it is set, only owners can.
-- **Access requests**: new people appear here after signing in. Add them as a member or approver, or decline them.
+- **Who can sign in**: the ID of the Discord server whose members may sign in, and optionally the ID of a role they need there.
+  Until a server is set, only owners can sign in.
+- **Access requests**: new people appear here after signing in. Add them as one of these, or decline them:
+  - **Viewer**: can only read.
+  - **Editor**: can also propose, comment and test.
+  - **Approver**: can also approve.
+- **Team**: change what someone may do, or remove them.
 - **Approvals needed**: how many approvals a change needs.
 - **Discord posts**: the channel where epis-bot posts, and who it may ping (below).
 

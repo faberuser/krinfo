@@ -13,13 +13,14 @@ const STEPS = [
 	["Implement", "With enough approvals, an owner builds it into the game and marks it as on the test server."],
 	[
 		"Test",
-		"Anyone on the team tries it and says whether it works or what's wrong. Problems go back as a new revision.",
+		"Anyone but viewers tries it and says whether it works or what's wrong. Problems go back as a new revision.",
 	],
 	["Release", "It moves to staging for a final check, then live."],
 ]
 
 const ROLES = [
-	["Member", "proposes, comments and tests"],
+	["Viewer", "can only read"],
+	["Editor", "proposes, comments and tests"],
 	["Approver", "also approves or asks for changes, but never on their own revisions"],
 	["Owner", "also marks servers, manages the team and can override approval, even on their own revisions"],
 ]

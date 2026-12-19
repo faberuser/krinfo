@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto"
-import { KIND_SUFFIX, canReview, needsReview, needsRewrite, needsTesting, nextStep, voters } from "@/lib/balance/status"
+import {
+	KIND_SUFFIX,
+	canEdit,
+	canReview,
+	needsReview,
+	needsRewrite,
+	needsTesting,
+	nextStep,
+	voters,
+} from "@/lib/balance/status"
 import type { BalanceStore } from "@/lib/balance/store"
 import {
 	STAGE_LABELS,
@@ -287,7 +296,7 @@ export class NoticeWriter {
 		const target = this.targets.get(key)
 		if (!target) return reply("That change doesn't exist.")
 		const mine = target.votes.filter((vote) => vote.userId === user.id).map((vote) => vote.verdict)
-		const allowed = target.stage === "test" || canReview(user, target)
+		const allowed = (target.stage === "test" && canEdit(user)) || canReview(user, target)
 		const votes = allowed
 			? this.voteButtons(target).filter((button) => !mine.some((v) => "id" in button && button.id.startsWith(v)))
 			: []

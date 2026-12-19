@@ -46,6 +46,9 @@ export function nextStep(target: TargetView, required: number): string {
 	}
 }
 
+/** Everyone on the team except viewers. */
+export const canEdit = (user: BalanceUser) => user.role !== null && user.role !== "viewer"
+
 export function canReview(user: BalanceUser, target: TargetView) {
 	return (
 		(user.role === "owner" || user.role === "approver") &&
@@ -63,6 +66,7 @@ export function needsReview(user: BalanceUser, target: TargetView) {
 /** On the test server, and this person hasn't said how it went. */
 export function needsTesting(user: BalanceUser, target: TargetView) {
 	return (
+		canEdit(user) &&
 		target.stage === "test" &&
 		!target.votes.some((vote) => vote.userId === user.id && (vote.verdict === "pass" || vote.verdict === "fail"))
 	)
@@ -72,6 +76,7 @@ export function needsTesting(user: BalanceUser, target: TargetView) {
 export function needsRewrite(user: BalanceUser, target: TargetView) {
 	const verdict = target.stage === "review" ? "changes" : target.stage === "test" ? "fail" : null
 	return (
+		canEdit(user) &&
 		verdict !== null &&
 		target.authorId === user.id &&
 		target.votes.some((vote) => vote.counts && vote.verdict === verdict)

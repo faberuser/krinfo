@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { signOutAction } from "@/lib/balance/actions"
 import { balanceConfig } from "@/lib/balance/config"
 import { balanceStore } from "@/lib/balance/session"
+import { canEdit } from "@/lib/balance/status"
 import { ROLE_LABELS, type BalanceUser } from "@/lib/balance/types"
 
 interface ShellProps {
@@ -46,7 +47,7 @@ export default function Shell({ user, active, path, title, description, children
 							</Link>
 						</Button>
 					))}
-					{active !== "/balance/new" && (
+					{active !== "/balance/new" && canEdit(user) && (
 						<Button asChild size="sm" className="ml-2">
 							<Link href="/balance/new">
 								<Plus />
