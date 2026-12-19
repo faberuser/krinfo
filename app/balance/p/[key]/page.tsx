@@ -7,6 +7,7 @@ import { Portrait, Progress, Servers, StageBadge, Time } from "@/app/balance/com
 import Difference from "@/app/balance/components/difference"
 import Disclosure from "@/app/balance/components/disclosure"
 import Shell from "@/app/balance/components/shell"
+import DataAbout from "@/app/balance/data/components/data-about"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -161,6 +162,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 				</aside>
 
 				<div className="min-w-0 space-y-6">
+					<DataAbout target={target} user={user} />
 					{revisions.length > 1 && (
 						<section className="space-y-2">
 							<h2 className="font-semibold">What changed between revisions</h2>

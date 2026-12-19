@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import Database from "libsql"
+import { DataStore } from "@/lib/balance/data-store"
+import { BalanceError, checkText } from "@/lib/balance/errors"
 import { LIMITS, TARGET_KINDS, targetKey, type ProposalEntry, type TargetKind } from "@/lib/balance/parse"
 import { canEdit, needsReview } from "@/lib/balance/status"
 import {
@@ -116,18 +118,6 @@ const BOT_SILENCE_MS = 2 * 60 * 1000
 /** Older posts are no longer kept up to date. */
 const NOTICE_LIFE_MS = 30 * 24 * 60 * 60 * 1000
 
-/** A refusal whose message is meant for the person who made the request. */
-export class BalanceError extends Error {
-	override name = "BalanceError"
-}
-
-/**
- * Next bundles pages and API routes separately, so each has its own copy of this class while they
- * share one store. `instanceof` would miss refusals from a store that another bundle created.
- */
-export const isBalanceError = (error: unknown): error is BalanceError =>
-	error instanceof Error && error.name === "BalanceError"
-
 interface UserRow {
 	id: string
 	username: string
@@ -152,13 +142,6 @@ interface RevisionRow {
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex")
 
-function checkText(value: unknown, label: string, max: number, required = true): string {
-	const text = typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : ""
-	if (required && !text) throw new BalanceError(`${label} can't be empty.`)
-	if (text.length > max) throw new BalanceError(`${label} is too long (${text.length} of ${max} characters).`)
-	return text
-}
-
 /**
  * Every balance rule lives here, checked against the acting user's current role, so the web
  * pages and any later API enforce the same permissions.
@@ -166,10 +149,13 @@ function checkText(value: unknown, label: string, max: number, required = true):
 export class BalanceStore {
 	private readonly db: Database.Database
 	private lastBackup = ""
+	/** The Data tab: notes and screenshots behind the changes. */
+	readonly data: DataStore
 
 	constructor(
 		private readonly file: string,
 		private readonly owners: ReadonlySet<string>,
+		imageFolder = path.join(path.dirname(file), "images"),
 	) {
 		if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true })
 		this.db = new Database(file)
@@ -179,6 +165,10 @@ export class BalanceStore {
 		this.addColumn("users", "pings", "INTEGER NOT NULL DEFAULT 1")
 		this.addColumn("users", "viewer", "INTEGER NOT NULL DEFAULT 0")
 		this.addColumn("revisions", "overridden_by", "TEXT REFERENCES users(id)")
+		this.data = new DataStore(this.db, imageFolder, {
+			actor: (id, ...roles) => this.actor(id, ...roles),
+			write: (work) => this.write(work),
+		})
 	}
 
 	close() {

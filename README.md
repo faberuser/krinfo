@@ -206,6 +206,18 @@ go. Each change moves on its own, so the others can wait.
 **Copy link** on a change copies its address. Whoever opens it must sign in and be on the team, and lands on that page
 afterwards.
 
+### Data
+
+The **Data** tab keeps the test results, screenshots and notes behind the changes. An entry has a title, text, images, tags and the
+heroes or bosses it's about; it also shows on their proposals. Paste or drop images into the form (PNG, JPEG, WebP, GIF or AVIF, up
+to 10 MB each).
+
+- Folders can contain folders. Opening one shows everything inside it, and only an empty one can be deleted.
+- Search, filters and sorting are part of the address, so a filtered view can be shared.
+- Tick several entries to move, tag or delete them in one go.
+- Viewers can only look. Deleted entries go to the trash, where editors can restore them and approvers or owners can delete them for
+  good.
+
 ### Discord posts
 
 [epis-bot](https://github.com/faberuser/epis-bot) can post new changes, change requests, approvals and server updates in a
@@ -222,6 +234,9 @@ date for 30 days.
 
 Data is kept in `data/balance.sqlite3` (the `balance-data` volume in Docker; `BALANCE_DB_PATH` overrides the path). A copy is made
 in `data/backups` before each day's first change, and the last 14 are kept. They are on the same disk, so also copy them elsewhere.
+
+Images of the Data tab are files in `data/images`. The daily copies **don't include them**, so copy that folder too. Images that no
+entry uses any more are deleted after a day.
 
 Run its tests with `bun run test:balance`.
 

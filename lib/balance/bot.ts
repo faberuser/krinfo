@@ -1,6 +1,7 @@
+import { BalanceError, isBalanceError } from "@/lib/balance/errors"
 import { MINE, NoticeWriter, fingerprint, reply, type BotMessage } from "@/lib/balance/notices"
 import { LIMITS } from "@/lib/balance/parse"
-import { BalanceError, isBalanceError, type BalanceStore } from "@/lib/balance/store"
+import type { BalanceStore } from "@/lib/balance/store"
 import type { Verdict } from "@/lib/balance/types"
 
 const POSTS_PER_CHECK = 10
