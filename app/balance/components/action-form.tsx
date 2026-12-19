@@ -32,10 +32,12 @@ interface ActionFormProps {
 	ask?: Ask
 	/** Empty the form after it was saved. */
 	reset?: boolean
+	/** Called after it was saved. */
+	onDone?: () => void
 }
 
 /** A form for one balance action. What was typed stays in place when the action is refused. */
-export default function ActionForm({ action, children, fields, className, ask, reset }: ActionFormProps) {
+export default function ActionForm({ action, children, fields, className, ask, reset, onDone }: ActionFormProps) {
 	const [pending, startTransition] = useTransition()
 	const [error, setError] = useState<string>()
 	const [waiting, setWaiting] = useState<FormData | null>(null)
@@ -50,6 +52,7 @@ export default function ActionForm({ action, children, fields, className, ask, r
 				setWaiting(null)
 				setReason("")
 				if (reset) form?.reset()
+				onDone?.()
 			} catch {
 				setError("The site couldn't be reached. Reload the page and try again.")
 			}

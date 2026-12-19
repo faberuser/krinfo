@@ -5,7 +5,7 @@ import LanguageSelector from "@/components/i18n/language-selector"
 import { useEffect, useState } from "react"
 import { Menu, X } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { items } from "@/components/sidebar/client-sidebar"
+import { balanceItem, items } from "@/components/sidebar/client-sidebar"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { ModeToggle } from "@/components/theme-toggle"
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button"
 import Image from "@/components/next-image"
 import { useTheme } from "next-themes"
 
-export default function MobileMenu() {
+export default function MobileMenu({ showBalance }: { showBalance: boolean }) {
 	const pathname = usePathname()
 	const { resolvedTheme } = useTheme()
 	const [open, setOpen] = useState(false)
@@ -49,7 +49,7 @@ export default function MobileMenu() {
 			</DropdownMenuTrigger>
 			<DropdownMenuContent className="flex flex-col justify-between h-screen w-screen bg-background border-0">
 				<div>
-					{items.map((item) => {
+					{(showBalance ? [...items, balanceItem] : items).map((item) => {
 						const isActive =
 							item.url === "/"
 								? pathname === "/" // Home should only match exact "/"

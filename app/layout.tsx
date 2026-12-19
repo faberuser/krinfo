@@ -6,6 +6,7 @@ import { LOCALE_COOKIE } from "@/lib/i18n/locale-preference"
 import type { Messages } from "@/lib/i18n/messages"
 import { LanguageProvider } from "@/components/i18n/language-provider"
 import { CurrentGameLanguage } from "@/components/i18n/current-game-language"
+import { showBalanceLink } from "@/lib/balance/menu"
 import type { Metadata } from "next"
 import { Geist, Geist_Mono, Comfortaa } from "next/font/google"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -49,7 +50,7 @@ export default async function RootLayout({
 }: Readonly<{
 	children: React.ReactNode
 }>) {
-	const [locale, messages] = await Promise.all([getLocale(), getMessages()])
+	const [locale, messages, showBalance] = await Promise.all([getLocale(), getMessages(), showBalanceLink()])
 	const staticExport = process.env.NEXT_STATIC_EXPORT === "true"
 	const hasLocaleCookie = !staticExport && isLocale((await cookies()).get(LOCALE_COOKIE)?.value)
 	return (
@@ -64,8 +65,8 @@ export default async function RootLayout({
 									<CompareModeProvider>
 										<HeroToggleProvider>
 											<SidebarProviderWithStorage>
-												<SidebarWrapper />
-												<SidebarInsetClient>{children}</SidebarInsetClient>
+												<SidebarWrapper showBalance={showBalance} />
+												<SidebarInsetClient showBalance={showBalance}>{children}</SidebarInsetClient>
 											</SidebarProviderWithStorage>
 										</HeroToggleProvider>
 									</CompareModeProvider>

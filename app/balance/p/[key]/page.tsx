@@ -4,8 +4,10 @@ import ChangeText from "@/app/balance/components/change-text"
 import { ServerCorrections, TargetControls, refs } from "@/app/balance/components/controls"
 import CopyButton from "@/app/balance/components/copy-button"
 import { Portrait, Progress, Servers, StageBadge, Time } from "@/app/balance/components/display"
+import Difference from "@/app/balance/components/difference"
 import Disclosure from "@/app/balance/components/disclosure"
 import Shell from "@/app/balance/components/shell"
+import DataAbout from "@/app/balance/data/components/data-about"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -16,7 +18,6 @@ import { LIMITS } from "@/lib/balance/parse"
 import { balanceStore, requireMember } from "@/lib/balance/session"
 import { KIND_SUFFIX, canEdit, implementationText, nextStep } from "@/lib/balance/status"
 import { ENVIRONMENT_LABELS, type Environment, type EventView } from "@/lib/balance/types"
-import { diffText } from "@/lib/stats/text-diff"
 
 function describe({ kind, name, revision, detail }: EventView): string {
 	const server = ENVIRONMENT_LABELS[detail as Environment]?.toLowerCase()
@@ -39,26 +40,6 @@ function describe({ kind, name, revision, detail }: EventView): string {
 
 /** Events with something written by a person, shown in full. */
 const WRITTEN = new Set(["comment", "changes", "fail"])
-
-function Difference({ from, to }: { from: string; to: string }) {
-	return (
-		<div className="text-sm leading-relaxed break-words whitespace-pre-wrap">
-			{diffText(from, to, "en").map((part, index) =>
-				part.kind === "same" ? (
-					part.text
-				) : part.kind === "added" ? (
-					<ins key={index} className="rounded bg-green-500/25 px-0.5 no-underline">
-						{part.text}
-					</ins>
-				) : (
-					<del key={index} className="rounded bg-red-500/25 px-0.5">
-						{part.text}
-					</del>
-				),
-			)}
-		</div>
-	)
-}
 
 export default async function ProposalPage({ params }: { params: Promise<{ key: string }> }) {
 	const key = decodeURIComponent((await params).key)
@@ -181,6 +162,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 				</aside>
 
 				<div className="min-w-0 space-y-6">
+					<DataAbout target={target} user={user} />
 					{revisions.length > 1 && (
 						<section className="space-y-2">
 							<h2 className="font-semibold">What changed between revisions</h2>
@@ -201,7 +183,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 											}
 										>
 											<div className="px-3 pb-1">
-												<Difference from={revisions[index + 1].body} to={revision.body} />
+												<Difference from={revisions[index + 1]} to={revision} />
 											</div>
 										</Disclosure>
 									</CardContent>

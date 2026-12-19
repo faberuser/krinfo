@@ -3,9 +3,11 @@
 import { refresh } from "next/cache"
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
+import type { EntryInput } from "@/lib/balance/data"
+import { BalanceError, isBalanceError } from "@/lib/balance/errors"
 import type { ProposalEntry } from "@/lib/balance/parse"
 import { SESSION_COOKIE, balanceStore, signedInUser } from "@/lib/balance/session"
-import { BalanceError, isBalanceError, type BalanceStore } from "@/lib/balance/store"
+import type { BalanceStore } from "@/lib/balance/store"
 import type { Environment, GivenRole, RevisionRef, Verdict } from "@/lib/balance/types"
 
 export interface ActionState {
@@ -101,6 +103,61 @@ export async function setRequiredApprovalsAction(form: FormData) {
 
 export async function proposeAction(entries: (ProposalEntry & { expected: number })[]) {
 	return perform((store, userId) => store.propose(userId, entries))
+}
+
+export async function saveEntryAction(input: EntryInput): Promise<ActionState & { id?: number }> {
+	let id: number | undefined
+	const state = await perform((store, userId) => {
+		id = store.data.save(userId, input)
+	})
+	return { ...state, id }
+}
+
+function parseIds(form: FormData): number[] {
+	const ids = text(form, "ids").split(",").map(Number)
+	if (ids.length > 500 || !ids.every((id) => Number.isInteger(id) && id > 0))
+		throw new BalanceError("Nothing was selected.")
+	return ids
+}
+
+/** The chosen folder's ID. "none" means outside any folder. */
+function parseFolder(form: FormData): number | null {
+	const value = text(form, "folder")
+	return value === "none" ? null : Number(value)
+}
+
+export async function moveEntriesAction(form: FormData) {
+	return perform((store, userId) => store.data.move(userId, parseIds(form), parseFolder(form)))
+}
+
+export async function tagEntriesAction(form: FormData) {
+	return perform((store, userId) => store.data.tag(userId, parseIds(form), text(form, "tag")))
+}
+
+export async function trashEntriesAction(form: FormData) {
+	return perform((store, userId) => store.data.trash(userId, parseIds(form)))
+}
+
+export async function restoreEntriesAction(form: FormData) {
+	return perform((store, userId) => store.data.restore(userId, parseIds(form)))
+}
+
+export async function purgeEntriesAction(form: FormData) {
+	return perform((store, userId) => store.data.purge(userId, parseIds(form)))
+}
+
+export async function addFolderAction(form: FormData) {
+	return perform((store, userId) => store.data.addFolder(userId, text(form, "name"), parseFolder(form)))
+}
+
+export async function editFolderAction(form: FormData) {
+	return perform((store, userId) =>
+		store.data.editFolder(userId, Number(text(form, "id")), text(form, "name"), parseFolder(form)),
+	)
+}
+
+export async function deleteFolderAction(form: FormData) {
+	return perform((store, userId) => store.data.deleteFolder(userId, Number(text(form, "id"))))
 }
 
 export async function signOutAction() {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test"
 import { handleBot, type BotPost } from "@/lib/balance/bot"
 import { lineDiff, type BotMessage } from "@/lib/balance/notices"
 import { parseProposals, targetKey, type KnownNames } from "@/lib/balance/parse"
+import { diffRevisions } from "@/lib/balance/revision-diff"
 import { returnPath, withReturn } from "@/lib/balance/return-path"
 import { BalanceStore } from "@/lib/balance/store"
 
@@ -35,6 +36,53 @@ describe("parseProposals", () => {
 		expect(parseProposals(text, known).entries.map((entry) => entry.kind)).toEqual(["hero", "boss", "other"])
 		expect(targetKey("hero", "Dark Lord Kasel")).toBe("dark-lord-kasel")
 		expect(targetKey("boss", "Apocalypsion")).toBe("boss-apocalypsion")
+	})
+})
+
+describe("diffRevisions", () => {
+	test("marks the edited words, and lines that came or went", () => {
+		expect(
+			diffRevisions(
+				"S1: 20% -> 30%\n\nS2: Cooldown 25 -> 20 seconds\nUT3: Adds a shield",
+				"S1: 20% -> 30%\nS2: Cooldown 25 -> 15 seconds\nS4: Heals all allies",
+			),
+		).toEqual([
+			{ kind: "same", text: "S1: 20% -> 30%" },
+			{
+				kind: "changed",
+				parts: [
+					{ kind: "same", text: "S2: Cooldown 25 -> " },
+					{ kind: "removed", text: "20" },
+					{ kind: "added", text: "15" },
+					{ kind: "same", text: " seconds" },
+				],
+			},
+			{ kind: "removed", text: "UT3: Adds a shield" },
+			{ kind: "added", text: "S4: Heals all allies" },
+		])
+	})
+
+	test("keeps neighbouring changed words together", () => {
+		const lines = diffRevisions("S2: Hits the enemy two more times", "S2: Hits the enemy five extra times")
+		expect(lines).toEqual([
+			{
+				kind: "changed",
+				parts: [
+					{ kind: "same", text: "S2: Hits the enemy " },
+					{ kind: "removed", text: "two more" },
+					{ kind: "added", text: "five extra" },
+					{ kind: "same", text: " times" },
+				],
+			},
+		])
+	})
+
+	test("doesn't compare a rewritten text", () => {
+		const from = "UW: [ADD] Increases Boss DMG by\n0.4/0.48/0.57/0.69/0.83/1% every stack"
+		const to =
+			"S3: Cooldown 25 -> 15 seconds\nUT3: Remove the cooldown reduction effect. And give him -1 mana cost."
+		expect(diffRevisions(from, to)).toBeNull()
+		expect(lineDiff(`${from}\n\nNote`, `${to}\n\nMore`)).toBeNull()
 	})
 })
 
