@@ -375,12 +375,11 @@ describe("BalanceStore", () => {
 		})
 
 		test("changes proposed together are one post that pings the reviewers, and waits for a pause", () => {
-			store.setPings("1", "1", false)
 			store.propose("2", [theo(), hero("Jane")])
 			expect(handleBot(store, "https://x.test", { type: "poll" })).toEqual({ channelId: CHANNEL, posts: [] })
 			const posts = deliver()
 			expect(posts).toHaveLength(1)
-			// Not the author, the member, or the owner with pings off.
+			// Not the author, the member or the owner.
 			expect(posts[0].message).toMatchObject({ content: "<@3>", pings: ["3"] })
 			expect(posts[0].message.embed?.title).toBe("2 changes to review")
 			expect(deliver()).toEqual([])
@@ -413,7 +412,7 @@ describe("BalanceStore", () => {
 			store.revise("4", r(1)[0], "S2: 35%", "")
 			const next = deliver()
 			expect(next[0].message.embed?.title).toBe("New revision to review: Theo r2")
-			expect(next[0].message.pings.sort()).toEqual(["1", "2", "3"])
+			expect(next[0].message.pings.sort()).toEqual(["2", "3"])
 			expect(text(next.at(-1)!.message)).toContain("Replaced by r2")
 		})
 

@@ -478,7 +478,9 @@ export class BalanceStore {
 			const wanted = (user: BalanceUser) => {
 				if (actors.size === 1 && actors.has(user.id)) return false
 				const author = list.some((target) => target.authorId === user.id)
-				if (kind === "review") return list.some((target) => needsReview(user, target))
+				// Owners can approve too, but reviewing is the approvers' job.
+				if (kind === "review")
+					return user.role === "approver" && list.some((target) => needsReview(user, target))
 				if (kind === "changes") return author
 				if (kind === "fail") return author || user.role === "owner"
 				if (kind === "approved") return user.role === "owner"

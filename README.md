@@ -230,7 +230,7 @@ channel, with buttons to vote. Votes follow the same rules as on the website. To
    changes. The bot needs View Channel, Send Messages and Embed Links there.
 
 The bot posts about 10 to 25 seconds after the last change, so that several changes become one post, and keeps its posts up to
-date for 30 days.
+date for 30 days. New changes to review ping the approvers but not the owners, who are pinged once a change is approved.
 
 Data is kept in `data/balance.sqlite3` (the `balance-data` volume in Docker; `BALANCE_DB_PATH` overrides the path). A copy is made
 in `data/backups` before each day's first change, and the last 14 are kept. They are on the same disk, so also copy them elsewhere.
