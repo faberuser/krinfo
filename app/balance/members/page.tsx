@@ -2,29 +2,32 @@ import ActionForm from "@/app/balance/components/action-form"
 import { Time } from "@/app/balance/components/display"
 import Disclosure from "@/app/balance/components/disclosure"
 import Notice from "@/app/balance/components/notice"
+import RoleSelect from "@/app/balance/members/role-select"
 import Shell from "@/app/balance/components/shell"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item"
 import {
 	setNoticeChannelAction,
 	setPingsAction,
 	setRequiredApprovalsAction,
 	setRoleAction,
-	setSignInServerAction,
+	setSignInAction,
 } from "@/lib/balance/actions"
 import { balanceConfig } from "@/lib/balance/config"
 import { balanceStore, requireOwner } from "@/lib/balance/session"
-import { ROLE_LABELS, type BalanceUser } from "@/lib/balance/types"
+import { GIVEN_ROLES, ROLE_LABELS, type BalanceUser } from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
 
 const CAN = {
 	owner: "Approves, can override approval, marks servers and manages the team",
-	approver: "Proposes, approves and tests",
-	member: "Proposes and tests",
+	approver: "Proposes, comments, tests and approves",
+	member: "Proposes, comments and tests",
+	viewer: "Can only read",
 }
 
 function Panel({
@@ -64,11 +67,7 @@ function Person({ person, children }: { person: BalanceUser; children?: React.Re
 					<ItemTitle className="flex-wrap">
 						{person.name}
 						<span className="text-sm font-normal text-muted-foreground">@{person.username}</span>
-						{person.role && (
-							<Badge variant={person.role === "member" ? "outline" : "secondary"}>
-								{ROLE_LABELS[person.role]}
-							</Badge>
-						)}
+						{person.role === "owner" && <Badge variant="secondary">{ROLE_LABELS.owner}</Badge>}
 						{person.role && !person.pings && <Badge variant="outline">Pings off</Badge>}
 					</ItemTitle>
 					<ItemDescription>{person.role ? CAN[person.role] : `Discord ID ${person.id}`}</ItemDescription>
@@ -83,12 +82,11 @@ function AddButtons({ person, children }: { person: BalanceUser; children?: Reac
 	return (
 		<div className="flex flex-wrap gap-2">
 			<ActionForm action={setRoleAction} fields={{ userId: person.id }} className="flex flex-wrap gap-2">
-				<Button size="sm" name="role" value="member">
-					Add as member
-				</Button>
-				<Button size="sm" variant="outline" name="role" value="approver">
-					Add as approver
-				</Button>
+				{GIVEN_ROLES.map((role) => (
+					<Button key={role} size="sm" variant="outline" name="role" value={role} title={CAN[role]}>
+						{`Add as ${ROLE_LABELS[role].toLowerCase()}`}
+					</Button>
+				))}
 			</ActionForm>
 			{children}
 		</div>
@@ -100,11 +98,12 @@ export default async function MembersPage() {
 	const store = balanceStore()
 	const { team, requests, declined } = store.people(user.id)
 	const server = store.signInServer()
+	const role = store.signInRole()
 	const required = store.requiredApprovals()
 	const discord = store.noticeStatus()
 	const config = balanceConfig()!
 	const botKey = config.botKey
-	const reviewers = team.filter((person) => person.role !== "member").length
+	const reviewers = team.filter((person) => person.role === "owner" || person.role === "approver").length
 	return (
 		<Shell
 			user={user}
@@ -176,20 +175,9 @@ export default async function MembersPage() {
 											{person.pings ? "Turn pings off" : "Turn pings on"}
 										</Button>
 									</ActionForm>
-									{person.role !== "owner" && (
+									{person.role && person.role !== "owner" && (
 										<div className="flex flex-wrap gap-2">
-											<ActionForm action={setRoleAction} fields={{ userId: person.id }}>
-												<Button
-													size="sm"
-													variant="outline"
-													name="role"
-													value={person.role === "approver" ? "member" : "approver"}
-												>
-													{person.role === "approver"
-														? "Remove as approver"
-														: "Make approver"}
-												</Button>
-											</ActionForm>
+											<RoleSelect userId={person.id} name={person.name} role={person.role} />
 											<ActionForm
 												action={setRoleAction}
 												fields={{ userId: person.id, role: "" }}
@@ -215,30 +203,48 @@ export default async function MembersPage() {
 				<div className="space-y-6">
 					<Panel
 						title="Who can sign in"
-						description="Only members of this Discord server."
+						description={
+							role
+								? "Only people with this role in this Discord server."
+								: "Only members of this Discord server."
+						}
 						highlight={!server}
 					>
-						<ActionForm action={setSignInServerAction} className="flex gap-2">
-							<Input
-								key={server}
-								name="server"
-								required
-								inputMode="numeric"
-								defaultValue={server ?? ""}
-								placeholder="Server ID"
-								aria-label="Discord server ID"
-							/>
+						<ActionForm action={setSignInAction} className="space-y-3">
+							<div className="space-y-1.5">
+								<Label htmlFor="sign-in-server">Server ID</Label>
+								<Input
+									key={server}
+									id="sign-in-server"
+									name="server"
+									required
+									inputMode="numeric"
+									defaultValue={server ?? ""}
+								/>
+							</div>
+							<div className="space-y-1.5">
+								<Label htmlFor="sign-in-role">Required role ID (optional)</Label>
+								<Input
+									key={role}
+									id="sign-in-role"
+									name="role"
+									inputMode="numeric"
+									defaultValue={role ?? ""}
+									placeholder="Empty: everyone in the server"
+								/>
+							</div>
 							<Button variant="outline">Save</Button>
 						</ActionForm>
 						{!server && <Notice kind="warning">No server is set, so only owners can sign in.</Notice>}
 						<p className="text-sm text-muted-foreground">
-							To get the ID, turn on Developer Mode in Discord&apos;s settings, right-click your server
-							and choose Copy Server ID.
+							To get an ID, turn on Developer Mode in Discord&apos;s settings. Right-click your server and
+							choose Copy Server ID, or right-click a role in Server Settings and choose Copy Role ID.
 						</p>
 						{server && (
 							<p className="text-sm text-muted-foreground">
-								This is checked when someone signs in. If they leave the server later, remove them from
-								the team too.
+								This only decides who can ask for access: you still add each person yourself. It is
+								checked when they sign in, so if someone leaves the server or loses the role later,
+								remove them from the team too.
 							</p>
 						)}
 					</Panel>

@@ -3,12 +3,14 @@ import fs from "node:fs"
 import path from "node:path"
 import Database from "libsql"
 import { LIMITS, TARGET_KINDS, targetKey, type ProposalEntry, type TargetKind } from "@/lib/balance/parse"
-import { needsReview } from "@/lib/balance/status"
+import { canEdit, needsReview } from "@/lib/balance/status"
 import {
 	ENVIRONMENTS,
+	GIVEN_ROLES,
 	type BalanceUser,
 	type Environment,
 	type EventView,
+	type GivenRole,
 	type Notice,
 	type NoticeKind,
 	type RevisionRef,
@@ -27,7 +29,9 @@ CREATE TABLE IF NOT EXISTS users (
 	role TEXT CHECK (role IN ('member', 'approver')),
 	seen_at INTEGER NOT NULL,
 	declined INTEGER NOT NULL DEFAULT 0,
-	pings INTEGER NOT NULL DEFAULT 1
+	pings INTEGER NOT NULL DEFAULT 1,
+	-- Apart from role, whose check in existing databases only knows the other two.
+	viewer INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sessions (
 	token_hash TEXT PRIMARY KEY,
@@ -131,6 +135,7 @@ interface UserRow {
 	role: "member" | "approver" | null
 	declined: number
 	pings: number
+	viewer: number
 }
 
 interface RevisionRow {
@@ -172,6 +177,7 @@ export class BalanceStore {
 		this.db.exec(SCHEMA)
 		this.addColumn("users", "declined", "INTEGER NOT NULL DEFAULT 0")
 		this.addColumn("users", "pings", "INTEGER NOT NULL DEFAULT 1")
+		this.addColumn("users", "viewer", "INTEGER NOT NULL DEFAULT 0")
 		this.addColumn("revisions", "overridden_by", "TEXT REFERENCES users(id)")
 	}
 
@@ -226,7 +232,7 @@ export class BalanceStore {
 	// ---- people ----------------------------------------------------------------
 
 	private toUser(row: UserRow): BalanceUser {
-		const role: Role | null = this.owners.has(row.id) ? "owner" : row.role
+		const role: Role | null = this.owners.has(row.id) ? "owner" : (row.role ?? (row.viewer ? "viewer" : null))
 		return {
 			id: row.id,
 			name: row.name,
@@ -237,11 +243,12 @@ export class BalanceStore {
 		}
 	}
 
-	/** Load the acting user and refuse anyone without one of the given roles. */
+	/** Load the acting user and refuse anyone without one of the given roles, or who can only read. */
 	private actor(id: string, ...roles: Role[]): BalanceUser {
 		const row = this.get<UserRow>("SELECT * FROM users WHERE id = ?", id)
 		const user = row && this.toUser(row)
 		if (!user?.role) throw new BalanceError("You don't have access to the balance board.")
+		if (!canEdit(user)) throw new BalanceError("You can only read the board. Ask an owner if you need to edit.")
 		if (roles.length && !roles.includes(user.role)) throw new BalanceError("You don't have permission to do that.")
 		return user
 	}
@@ -288,7 +295,7 @@ export class BalanceStore {
 	people(actorId: string): { team: BalanceUser[]; requests: BalanceUser[]; declined: BalanceUser[] } {
 		this.actor(actorId, "owner")
 		const users = this.all<UserRow>("SELECT * FROM users ORDER BY seen_at DESC").map((row) => this.toUser(row))
-		const order: Role[] = ["owner", "approver", "member"]
+		const order: Role[] = ["owner", "approver", "member", "viewer"]
 		return {
 			team: users
 				.filter((user) => user.role)
@@ -299,13 +306,19 @@ export class BalanceStore {
 	}
 
 	/** No role means no access: it declines a request or removes someone from the team. */
-	setRole(actorId: string, userId: string, role: "member" | "approver" | null) {
-		if (role !== null && role !== "member" && role !== "approver") throw new BalanceError("Unknown role.")
+	setRole(actorId: string, userId: string, role: GivenRole | null) {
+		if (role !== null && !GIVEN_ROLES.includes(role)) throw new BalanceError("Unknown role.")
 		this.write(() => {
 			this.actor(actorId, "owner")
 			if (this.owners.has(userId)) throw new BalanceError("Owners are set in the server's configuration.")
-			if (!this.run("UPDATE users SET role = ?, declined = ? WHERE id = ?", role, role ? 0 : 1, userId).changes)
-				throw new BalanceError("That person hasn't signed in yet.")
+			const { changes } = this.run(
+				"UPDATE users SET role = ?, viewer = ?, declined = ? WHERE id = ?",
+				role === "viewer" ? null : role,
+				role === "viewer" ? 1 : 0,
+				role ? 0 : 1,
+				userId,
+			)
+			if (!changes) throw new BalanceError("That person hasn't signed in yet.")
 			this.recountReviews(actorId)
 		})
 	}
@@ -331,12 +344,24 @@ export class BalanceStore {
 		return this.setting("sign_in_server") ?? null
 	}
 
-	setSignInServer(actorId: string, serverId: string) {
+	/** The role people also need in that server, or null when every member may sign in. */
+	signInRole(): string | null {
+		return this.setting("sign_in_role") || null
+	}
+
+	/** Both at once, because a role belongs to one server. An empty role ID lets every member sign in. */
+	setSignIn(actorId: string, serverId: string, roleId: string) {
 		const id = serverId.trim()
+		const role = roleId.trim()
 		if (!DISCORD_ID.test(id)) throw new BalanceError("A Discord server ID is a number of 17 to 20 digits.")
+		if (role && !DISCORD_ID.test(role)) throw new BalanceError("A Discord role ID is a number of 17 to 20 digits.")
+		// Discord gives @everyone the server's ID, but doesn't list it among a person's roles.
+		if (role === id)
+			throw new BalanceError("That role ID is the server's own ID. Leave it empty to let everyone in the server.")
 		this.write(() => {
 			this.actor(actorId, "owner")
 			this.saveSetting("sign_in_server", id)
+			this.saveSetting("sign_in_role", role)
 		})
 	}
 
@@ -415,10 +440,7 @@ export class BalanceStore {
 			kind: string
 			detail: string
 			created_at: number
-		}>(
-			"SELECT * FROM events WHERE id > ? ORDER BY id",
-			Number(this.setting("notice_cursor") ?? 0),
-		)
+		}>("SELECT * FROM events WHERE id > ? ORDER BY id", Number(this.setting("notice_cursor") ?? 0))
 		const last = events.at(-1)
 		if (!last || (now - last.created_at < NOTICE_PAUSE_MS && now - events[0].created_at < NOTICE_MAX_WAIT_MS))
 			return
@@ -460,7 +482,7 @@ export class BalanceStore {
 
 		const team = this.all<UserRow>("SELECT * FROM users WHERE pings = 1")
 			.map((row) => this.toUser(row))
-			.filter((user) => user.role)
+			.filter(canEdit)
 		for (const { kind, detail, actors, targets } of groups.values()) {
 			const list = [...targets.values()]
 			const wanted = (user: BalanceUser) => {
@@ -592,7 +614,7 @@ export class BalanceStore {
 							userId: user.id,
 							name: user.name,
 							verdict: vote.verdict,
-							counts: testing ? user.role !== null : user.role === "owner" || user.role === "approver",
+							counts: testing ? canEdit(user) : user.role === "owner" || user.role === "approver",
 						}
 					}),
 				}
@@ -690,8 +712,7 @@ export class BalanceStore {
 	 */
 	propose(actorId: string, entries: (ProposalEntry & { expected: number })[]) {
 		if (!Array.isArray(entries) || !entries.length) throw new BalanceError("Add at least one hero or boss.")
-		if (entries.length > LIMITS.entries)
-			throw new BalanceError(`Submit at most ${LIMITS.entries} changes at once.`)
+		if (entries.length > LIMITS.entries) throw new BalanceError(`Submit at most ${LIMITS.entries} changes at once.`)
 		this.write(() => {
 			const actor = this.actor(actorId)
 			const roundId = this.newRound(actor.id)

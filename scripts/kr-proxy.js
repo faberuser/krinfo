@@ -8,9 +8,14 @@ export default {
 		const url = new URL(request.url)
 		const isOptimizedImage = url.pathname === "/_next/image"
 		const isStatic = isOptimizedImage || /\.(png|jpg|jpeg|gif|css|js|ico|svg|woff2|webp|fbx|wav|json)$/i.test(url.pathname)
+		const isBalance = /^\/(api\/)?balance(\/|$)/.test(url.pathname)
+		// GitHub Pages has no balance board and can't accept saves.
+		const canUseBackup = !isBalance && (request.method === "GET" || request.method === "HEAD")
 
 		// Helper to fetch from backup if home fails
 		const fetchBackup = async () => {
+			if (!canUseBackup) return new Response("Home server unavailable", { status: 502 })
+
 			const backupUrl = new URL(request.url)
 			backupUrl.hostname = new URL(BACKUP_SERVER).hostname
 
@@ -50,15 +55,20 @@ export default {
 
 			const controller = new AbortController()
 			// Optimized images can take longer on a cold cache, just like static files.
-			// Apply the 3-second timeout only to page/app requests.
-			if (!isStatic) {
+			// Apply the 3-second timeout only to page/app requests that the backup can answer.
+			if (!isStatic && canUseBackup) {
 				timeoutId = setTimeout(() => controller.abort(), 3000)
 			}
 
 			// 2. Fetch from Home Server
+			// Next.js rejects saves unless this matches the address in the browser.
+			const headers = new Headers(request.headers)
+			headers.set("X-Forwarded-Host", url.host)
+
 			const response = await fetch(homeUrl.toString(), {
 				method: request.method,
-				headers: request.headers,
+				headers,
+				body: request.body,
 				signal: controller.signal,
 				redirect: "manual",
 			})
@@ -66,7 +76,7 @@ export default {
 			if (timeoutId) clearTimeout(timeoutId)
 
 			// Release the failed response before opening the backup connection.
-			if (response.status >= 500) {
+			if (response.status >= 500 && canUseBackup) {
 				await response.body?.cancel()
 				return fetchBackup()
 			}

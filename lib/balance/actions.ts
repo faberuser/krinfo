@@ -6,7 +6,7 @@ import { redirect } from "next/navigation"
 import type { ProposalEntry } from "@/lib/balance/parse"
 import { SESSION_COOKIE, balanceStore, signedInUser } from "@/lib/balance/session"
 import { BalanceError, isBalanceError, type BalanceStore } from "@/lib/balance/store"
-import type { Environment, RevisionRef, Verdict } from "@/lib/balance/types"
+import type { Environment, GivenRole, RevisionRef, Verdict } from "@/lib/balance/types"
 
 export interface ActionState {
 	error?: string
@@ -79,12 +79,12 @@ export async function reviseAction(form: FormData) {
 
 export async function setRoleAction(form: FormData) {
 	return perform((store, userId) =>
-		store.setRole(userId, text(form, "userId"), (text(form, "role") || null) as "member" | "approver" | null),
+		store.setRole(userId, text(form, "userId"), (text(form, "role") || null) as GivenRole | null),
 	)
 }
 
-export async function setSignInServerAction(form: FormData) {
-	return perform((store, userId) => store.setSignInServer(userId, text(form, "server")))
+export async function setSignInAction(form: FormData) {
+	return perform((store, userId) => store.setSignIn(userId, text(form, "server"), text(form, "role")))
 }
 
 export async function setNoticeChannelAction(form: FormData) {

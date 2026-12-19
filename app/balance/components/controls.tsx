@@ -2,7 +2,7 @@ import { Check, MessageSquareWarning } from "lucide-react"
 import ActionForm from "@/app/balance/components/action-form"
 import { Button } from "@/components/ui/button"
 import { closeAction, deployAction, overrideAction, undeployAction, voteAction } from "@/lib/balance/actions"
-import { canReview } from "@/lib/balance/status"
+import { canEdit, canReview } from "@/lib/balance/status"
 import {
 	ENVIRONMENTS,
 	ENVIRONMENT_LABELS,
@@ -72,6 +72,7 @@ function VoteButtons({ target, user, testing }: { target: TargetView; user: Bala
 
 export function TargetControls({ target, user }: { target: TargetView; user: BalanceUser }) {
 	const next = NEXT_ENVIRONMENT[target.stage]
+	if (!canEdit(user)) return null
 	const beforeServer = target.stage === "review" || target.stage === "approved"
 	return (
 		<div className="space-y-3 empty:hidden">

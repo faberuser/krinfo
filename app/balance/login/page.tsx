@@ -37,7 +37,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 					<Notice kind="error">
 						{failed === "server"
 							? "Only members of the team's Discord server can sign in. Join it, or try another Discord account."
-							: "Discord sign-in didn't finish. Try again."}
+							: failed === "role"
+								? "You need a certain role in the team's Discord server. Ask an owner for it, then sign in again."
+								: "Discord sign-in didn't finish. Try again."}
 					</Notice>
 				)}
 				{user ? (

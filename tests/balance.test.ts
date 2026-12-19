@@ -118,12 +118,56 @@ describe("BalanceStore", () => {
 		})
 	})
 
-	test("only owners choose the sign-in server", () => {
+	test("only owners choose the sign-in server and role", () => {
+		const server = "123456789012345678"
+		const role = "223456789012345678"
 		expect(store.signInServer()).toBeNull()
-		expect(() => store.setSignInServer("2", "123456789012345678")).toThrow("permission")
-		expect(() => store.setSignInServer("1", "my server")).toThrow("17 to 20")
-		store.setSignInServer("1", " 123456789012345678 ")
-		expect(store.signInServer()).toBe("123456789012345678")
+		expect(store.signInRole()).toBeNull()
+		expect(() => store.setSignIn("2", server, "")).toThrow("permission")
+		expect(() => store.setSignIn("1", "my server", "")).toThrow("17 to 20")
+		expect(() => store.setSignIn("1", server, "Balance")).toThrow("role ID")
+		expect(() => store.setSignIn("1", server, server)).toThrow("server's own ID")
+		expect(store.signInServer()).toBeNull()
+		store.setSignIn("1", ` ${server} `, ` ${role} `)
+		expect([store.signInServer(), store.signInRole()]).toEqual([server, role])
+		store.setSignIn("1", server, "")
+		expect(store.signInRole()).toBeNull()
+	})
+
+	test("viewers can read but change nothing", () => {
+		store.setRequiredApprovals("1", 1)
+		store.propose("4", [theo()])
+		store.setRole("1", "4", "viewer")
+		store.setRole("1", "5", "viewer")
+		expect(store.member("5")?.role).toBe("viewer")
+		expect(store.people("1").requests).toEqual([])
+		const refused: (() => void)[] = [
+			() => store.propose("5", [{ ...theo(), name: "Jane" }]),
+			() => store.revise("5", r(1)[0], "S2: 1%", ""),
+			() => store.comment("5", "theo", "hi"),
+			() => store.vote("5", r(1), "approve"),
+			() => store.override("5", r(1)),
+			() => store.closeRevision("4", r(1)[0]),
+			() => store.setRole("5", "5", "approver"),
+			() => store.setSignIn("5", "123456789012345678", ""),
+		]
+		for (const attempt of refused) expect(attempt).toThrow("only read")
+		store.vote("2", r(1), "approve")
+		store.deploy("1", r(1), "test")
+		expect(() => store.vote("5", r(1), "pass")).toThrow("only read")
+		const press = (id: string, value?: string) =>
+			JSON.stringify(handleBot(store, "https://x", { type: "press", userId: "5", id, value }))
+		expect(press("view:a:0", "theo:1")).toContain("Theo")
+		expect(press("view:a:0", "theo:1")).not.toContain("Works in test")
+		expect(press("pass:theo:1")).toContain("only read")
+		expect(press("mine")).toContain("Nothing needs you")
+		store.setRole("1", "5", "member")
+		store.vote("5", r(1), "pass")
+		expect(store.target("theo")?.votes.at(-1)?.counts).toBe(true)
+		store.setRole("1", "5", "viewer")
+		expect(store.target("theo")?.votes.at(-1)?.counts).toBe(false)
+		store.setRole("1", "5", null)
+		expect(store.member("5")).toBeNull()
 	})
 
 	test("sessions follow role changes and end on sign-out", () => {

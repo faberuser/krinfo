@@ -11,7 +11,15 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { TARGET_KINDS, type TargetKind } from "@/lib/balance/parse"
 import { balanceStore, requireMember } from "@/lib/balance/session"
-import { KIND_SUFFIX, approvedBy, needsReview, needsRewrite, needsTesting, nextStep } from "@/lib/balance/status"
+import {
+	KIND_SUFFIX,
+	approvedBy,
+	canEdit,
+	needsReview,
+	needsRewrite,
+	needsTesting,
+	nextStep,
+} from "@/lib/balance/status"
 import { PIPELINE, STAGE_LABELS, type BalanceUser, type Stage, type TargetView } from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
 
@@ -157,9 +165,11 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 		return (
 			<Shell user={user} active="/balance" title="Balance board">
 				<Nothing text="No balance changes have been proposed yet.">
-					<Button asChild>
-						<Link href="/balance/new">Propose the first change</Link>
-					</Button>
+					{canEdit(user) && (
+						<Button asChild>
+							<Link href="/balance/new">Propose the first change</Link>
+						</Button>
+					)}
 				</Nothing>
 				{requests > 0 && (
 					<Button asChild variant="link" className="px-0">
@@ -182,7 +192,7 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 			<Card className="gap-3 py-4">
 				<CardHeader>
 					<CardTitle>
-						<h2>Your turn</h2>
+						<h2>{canEdit(user) ? "Your turn" : "Read-only"}</h2>
 					</CardTitle>
 				</CardHeader>
 				<CardContent>
@@ -200,7 +210,11 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 							))}
 						</ul>
 					) : (
-						<p className="text-sm text-muted-foreground">Nothing is waiting for you.</p>
+						<p className="text-sm text-muted-foreground">
+							{canEdit(user)
+								? "Nothing is waiting for you."
+								: "You can read everything here. To propose, comment or test, ask an owner for editor access."}
+						</p>
 					)}
 				</CardContent>
 			</Card>

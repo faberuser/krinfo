@@ -2,7 +2,11 @@ import type { TargetKind } from "@/lib/balance/parse"
 
 export const ENVIRONMENTS = ["test", "staging", "live"] as const
 export type Environment = (typeof ENVIRONMENTS)[number]
-export type Role = "owner" | "approver" | "member"
+/** "member" is shown as Editor. A viewer can only read. */
+export type Role = "owner" | "approver" | "member" | "viewer"
+/** The roles an owner can give. Owners themselves are set in the server's configuration. */
+export const GIVEN_ROLES = ["viewer", "member", "approver"] as const
+export type GivenRole = (typeof GIVEN_ROLES)[number]
 export type RevisionStatus = "review" | "approved" | "closed"
 /** Where the newest revision is: its review status until it is on a server. */
 export type Stage = RevisionStatus | Environment
@@ -26,7 +30,12 @@ export const PIPELINE: { stage: Stage; hint: string }[] = [
 	{ stage: "live", hint: "Players have it" },
 ]
 
-export const ROLE_LABELS: Record<Role, string> = { owner: "Owner", approver: "Approver", member: "Member" }
+export const ROLE_LABELS: Record<Role, string> = {
+	owner: "Owner",
+	approver: "Approver",
+	member: "Editor",
+	viewer: "Viewer",
+}
 
 export const ENVIRONMENT_LABELS: Record<Environment, string> = { test: "Test", staging: "Staging", live: "Live" }
 

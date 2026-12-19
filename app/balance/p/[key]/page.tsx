@@ -14,7 +14,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { commentAction, reviseAction } from "@/lib/balance/actions"
 import { LIMITS } from "@/lib/balance/parse"
 import { balanceStore, requireMember } from "@/lib/balance/session"
-import { KIND_SUFFIX, implementationText, nextStep } from "@/lib/balance/status"
+import { KIND_SUFFIX, canEdit, implementationText, nextStep } from "@/lib/balance/status"
 import { ENVIRONMENT_LABELS, type Environment, type EventView } from "@/lib/balance/types"
 import { diffText } from "@/lib/stats/text-diff"
 
@@ -97,42 +97,46 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 					<CardContent className="space-y-4">
 						{target.note && <p className="text-sm text-muted-foreground">Note: {target.note}</p>}
 						<ChangeText text={target.body} />
-						<Separator />
-						<Disclosure
-							key={target.number}
-							title={`Edit as revision ${target.number + 1}`}
-							variant="outline"
-							className="text-sm"
-						>
-							<div className="space-y-3">
-								<p className="text-muted-foreground">
-									Saving makes r{target.number + 1}, which needs approval again. Servers keep the
-									revision they have until an owner marks the new one.
-								</p>
-								<ActionForm
-									action={reviseAction}
-									fields={{ refs: refs([target]) }}
-									className="space-y-3"
+						{canEdit(user) && (
+							<>
+								<Separator />
+								<Disclosure
+									key={target.number}
+									title={`Edit as revision ${target.number + 1}`}
+									variant="outline"
+									className="text-sm"
 								>
-									<Textarea
-										name="body"
-										defaultValue={target.body}
-										required
-										maxLength={LIMITS.body}
-										rows={Math.min(24, target.body.split("\n").length + 4)}
-										aria-label="Changes"
-									/>
-									<Input
-										name="note"
-										defaultValue={target.note}
-										maxLength={LIMITS.note}
-										placeholder="Note (optional)"
-										aria-label="Note"
-									/>
-									<Button size="sm">{`Save as r${target.number + 1}`}</Button>
-								</ActionForm>
-							</div>
-						</Disclosure>
+									<div className="space-y-3">
+										<p className="text-muted-foreground">
+											Saving makes r{target.number + 1}, which needs approval again. Servers keep
+											the revision they have until an owner marks the new one.
+										</p>
+										<ActionForm
+											action={reviseAction}
+											fields={{ refs: refs([target]) }}
+											className="space-y-3"
+										>
+											<Textarea
+												name="body"
+												defaultValue={target.body}
+												required
+												maxLength={LIMITS.body}
+												rows={Math.min(24, target.body.split("\n").length + 4)}
+												aria-label="Changes"
+											/>
+											<Input
+												name="note"
+												defaultValue={target.note}
+												maxLength={LIMITS.note}
+												placeholder="Note (optional)"
+												aria-label="Note"
+											/>
+											<Button size="sm">{`Save as r${target.number + 1}`}</Button>
+										</ActionForm>
+									</div>
+								</Disclosure>
+							</>
+						)}
 					</CardContent>
 				</Card>
 
@@ -208,19 +212,21 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 
 					<section className="space-y-4">
 						<h2 className="font-semibold">Comments and history</h2>
-						<ActionForm action={commentAction} fields={{ key }} reset className="space-y-2">
-							<Textarea
-								name="text"
-								required
-								maxLength={LIMITS.comment}
-								rows={3}
-								placeholder="Write a comment"
-								aria-label="Comment"
-							/>
-							<Button size="sm" variant="outline">
-								Add comment
-							</Button>
-						</ActionForm>
+						{canEdit(user) && (
+							<ActionForm action={commentAction} fields={{ key }} reset className="space-y-2">
+								<Textarea
+									name="text"
+									required
+									maxLength={LIMITS.comment}
+									rows={3}
+									placeholder="Write a comment"
+									aria-label="Comment"
+								/>
+								<Button size="sm" variant="outline">
+									Add comment
+								</Button>
+							</ActionForm>
+						)}
 						<ol className="space-y-3">
 							{store.events(key).map((event) => {
 								const written = WRITTEN.has(event.kind) && event.detail
