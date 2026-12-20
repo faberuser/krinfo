@@ -126,7 +126,9 @@ export default async function MembersPage() {
 										<>
 											To add someone, send them{" "}
 											<code className="break-all text-foreground">{`${config.siteUrl}/balance`}</code>
-											. They show up here after signing in with Discord.
+											{role
+												? ". With the required role, they join as an editor when they sign in."
+												: ". They show up here after signing in with Discord."}
 										</>
 									) : (
 										"To add people, first set your Discord server under Who can sign in."
@@ -205,7 +207,7 @@ export default async function MembersPage() {
 						title="Who can sign in"
 						description={
 							role
-								? "Only people with this role in this Discord server."
+								? "People with this role in this Discord server. They join as editors."
 								: "Only members of this Discord server."
 						}
 						highlight={!server}
@@ -224,6 +226,9 @@ export default async function MembersPage() {
 							</div>
 							<div className="space-y-1.5">
 								<Label htmlFor="sign-in-role">Required role ID (optional)</Label>
+								<p className="text-sm text-muted-foreground">
+									Everyone with this role becomes an editor when they sign in, without your approval.
+								</p>
 								<Input
 									key={role}
 									id="sign-in-role"
@@ -242,9 +247,11 @@ export default async function MembersPage() {
 						</p>
 						{server && (
 							<p className="text-sm text-muted-foreground">
-								This only decides who can ask for access: you still add each person yourself. It is
-								checked when they sign in, so if someone leaves the server or loses the role later,
-								remove them from the team too.
+								{role
+									? "People you declined or removed stay out, and people you gave another role keep it. "
+									: "Without a required role, people can only ask for access: you add each person yourself. "}
+								This is checked when they sign in, so if someone leaves the server or loses the role
+								later, remove them from the team too.
 							</p>
 						)}
 					</Panel>
@@ -300,14 +307,14 @@ export default async function MembersPage() {
 							/>
 							<Button variant="outline">Save</Button>
 						</ActionForm>
-						{reviewers - 1 < required && (
+						{reviewers < required && (
 							<Notice kind="warning">
-								{`Only ${reviewers} can approve, counting owners. If one of them writes a change, the others can't reach ${required}. Add an approver or lower the number.`}
+								{`Only ${reviewers} can approve, counting owners, so no change can reach ${required}. Add an approver or lower the number.`}
 							</Notice>
 						)}
 						<p className="text-sm text-muted-foreground">
-							Nobody can approve their own revision, except an owner using Override approval. Changes that
-							are already approved stay approved.
+							Approvers and owners can approve their own revisions, which counts as one approval. Changes
+							that are already approved stay approved.
 						</p>
 					</Panel>
 				</div>

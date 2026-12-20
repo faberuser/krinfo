@@ -26,7 +26,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 				</CardTitle>
 				<CardDescription>
 					{!user
-						? "Sign in with Discord. If you're new here, signing in also asks an owner to add you."
+						? "Sign in with Discord. If you're new here, an owner may have to add you first."
 						: user.declined
 							? `You're signed in as ${user.name}, but you're not on the balance team. Ask an owner if that's a mistake.`
 							: `You're signed in as ${user.name}. An owner has to add you to the team before you can see the board. Reload this page after they do.`}

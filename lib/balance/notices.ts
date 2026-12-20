@@ -303,7 +303,9 @@ export class NoticeWriter {
 			: []
 		const older = target.number !== number ? `r${number} was replaced. This is the newest revision.\n` : ""
 		const own =
-			target.stage === "review" && target.authorId === user.id ? " You wrote it, so others review it." : ""
+			target.stage === "review" && target.authorId === user.id && !allowed
+				? " You wrote it, and approvers review it."
+				: ""
 		return {
 			content: "",
 			pings: [],

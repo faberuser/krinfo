@@ -1,3 +1,4 @@
+import type { DataImage } from "@/lib/balance/data"
 import type { TargetKind } from "@/lib/balance/parse"
 
 export const ENVIRONMENTS = ["test", "staging", "live"] as const
@@ -115,6 +116,7 @@ export interface EventView {
 	revision: number
 	name: string
 	detail: string
+	images: DataImage[]
 	createdAt: number
 }
 

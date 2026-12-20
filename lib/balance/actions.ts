@@ -8,14 +8,18 @@ import { BalanceError, isBalanceError } from "@/lib/balance/errors"
 import type { ProposalEntry } from "@/lib/balance/parse"
 import { SESSION_COOKIE, balanceStore, signedInUser } from "@/lib/balance/session"
 import type { BalanceStore } from "@/lib/balance/store"
+import type { ToolInput } from "@/lib/balance/tools"
 import type { Environment, GivenRole, RevisionRef, Verdict } from "@/lib/balance/types"
 
 export interface ActionState {
 	error?: string
 }
 
-/** Run one change as the signed-in user. The store checks that user's role. */
-async function perform(work: (store: BalanceStore, userId: string) => void): Promise<ActionState> {
+/**
+ * Run one change as the signed-in user. The store checks that user's role. `stay` is false when the
+ * current page is about to be left, because it no longer exists.
+ */
+async function perform(work: (store: BalanceStore, userId: string) => void, stay = true): Promise<ActionState> {
 	const user = await signedInUser()
 	if (!user) return { error: "Your session ended. Reload the page to sign in again." }
 	try {
@@ -25,7 +29,7 @@ async function perform(work: (store: BalanceStore, userId: string) => void): Pro
 		console.error("Balance action failed:", error)
 		return { error: "Something went wrong. Nothing was saved." }
 	}
-	refresh()
+	if (stay) refresh()
 	return {}
 }
 
@@ -71,8 +75,9 @@ export async function closeAction(form: FormData) {
 	return perform((store, userId) => store.closeRevision(userId, parseRefs(form)[0]))
 }
 
-export async function commentAction(form: FormData) {
-	return perform((store, userId) => store.comment(userId, text(form, "key"), text(form, "text")))
+export async function commentAction(key: string, comment: string, images: string[]) {
+	if (!Array.isArray(images)) return { error: "The comment is incomplete." }
+	return perform((store, userId) => store.comment(userId, key, comment, images.map(String)))
 }
 
 export async function reviseAction(form: FormData) {
@@ -158,6 +163,18 @@ export async function editFolderAction(form: FormData) {
 
 export async function deleteFolderAction(form: FormData) {
 	return perform((store, userId) => store.data.deleteFolder(userId, Number(text(form, "id"))))
+}
+
+export async function saveToolAction(input: ToolInput): Promise<ActionState & { id?: number }> {
+	let id: number | undefined
+	const state = await perform((store, userId) => {
+		id = store.tools.save(userId, input)
+	})
+	return { ...state, id }
+}
+
+export async function deleteToolAction(form: FormData) {
+	return perform((store, userId) => store.tools.delete(userId, Number(text(form, "id"))), false)
 }
 
 export async function signOutAction() {

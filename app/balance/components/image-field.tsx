@@ -1,12 +1,13 @@
 "use client"
 
 import { ArrowLeft, ArrowRight, CircleAlert, ImagePlus, X } from "lucide-react"
-import { useRef, type Dispatch, type SetStateAction } from "react"
+import { useRef, useState, type ClipboardEvent, type Dispatch, type DragEvent, type SetStateAction } from "react"
 import Image from "@/components/image"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Spinner } from "@/components/ui/spinner"
 import { DATA_LIMITS, imageUrl } from "@/lib/balance/data"
+import { cn } from "@/lib/utils"
 
 /** An image in the form: being uploaded, saved (with an ID) or refused (with an error). */
 export interface Shot {
@@ -42,12 +43,54 @@ export async function addFiles(files: File[], setShots: Dispatch<SetStateAction<
 	}
 }
 
+/** Handlers for a form that takes pasted or dropped files anywhere in it. */
+export function useFileDrop(add: (files: File[]) => void) {
+	const [dropping, setDropping] = useState(false)
+	const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files")
+	return {
+		dropping,
+		handlers: {
+			onPaste(event: ClipboardEvent) {
+				const files = [...event.clipboardData.files]
+				// Copied table cells come as text and as a picture of it. The text is what people want.
+				if (!files.length || event.clipboardData.types.includes("text/plain")) return
+				event.preventDefault()
+				add(files)
+			},
+			onDragOver(event: DragEvent) {
+				if (!hasFiles(event)) return
+				event.preventDefault()
+				setDropping(true)
+			},
+			onDragLeave(event: DragEvent) {
+				if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false)
+			},
+			onDrop(event: DragEvent) {
+				setDropping(false)
+				if (!hasFiles(event)) return
+				event.preventDefault()
+				add([...event.dataTransfer.files])
+			},
+		},
+	}
+}
+
+/** Why a form with these can't be sent yet, or null when it can. */
+export function uploadProblem(files: { id?: string; error?: string }[]): string | null {
+	if (files.some((file) => !file.id && !file.error)) return "Uploading"
+	const refused = files.filter((file) => file.error).length
+	if (!refused) return null
+	return `Remove the ${refused === 1 ? "one" : refused} that couldn't be uploaded.`
+}
+
 interface ImageFieldProps {
 	shots: Shot[]
 	setShots: Dispatch<SetStateAction<Shot[]>>
+	/** A plain button instead of a box, for short forms. */
+	compact?: boolean
 }
 
-export default function ImageField({ shots, setShots }: ImageFieldProps) {
+export default function ImageField({ shots, setShots, compact }: ImageFieldProps) {
 	const picker = useRef<HTMLInputElement>(null)
 
 	function move(index: number, by: number) {
@@ -58,13 +101,15 @@ export default function ImageField({ shots, setShots }: ImageFieldProps) {
 
 	return (
 		<div className="space-y-3">
-			<div className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-4">
+			<div className={cn("flex flex-wrap items-center gap-3", !compact && "rounded-md border border-dashed p-4")}>
 				<Button type="button" variant="outline" size="sm" onClick={() => picker.current?.click()}>
 					<ImagePlus />
-					Choose images
+					{compact ? "Add images" : "Choose images"}
 				</Button>
 				<p className="text-sm text-muted-foreground">
-					Or paste a screenshot with Ctrl+V, or drop files anywhere on this form.
+					{compact
+						? "Or paste or drop them here."
+						: "Or paste a screenshot with Ctrl+V, or drop files anywhere on this form."}
 				</p>
 				<input
 					ref={picker}

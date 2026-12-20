@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { imageUrl, type DataImage } from "@/lib/balance/data"
 import { cn } from "@/lib/utils"
 
-/** An entry's images. Clicking one opens it as large as the window allows. */
+/** The images of an entry or comment. Clicking one opens it as large as the window allows. */
 export default function Gallery({ images }: { images: DataImage[] }) {
 	const [open, setOpen] = useState<number | null>(null)
 	/** At its real size, scrolling if needed, instead of fitted to the window. */

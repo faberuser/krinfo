@@ -73,7 +73,7 @@ export default function FilterBar({ filters, tags, subjects, authors }: FilterBa
 				</Button>
 			</form>
 			<div className="flex flex-wrap items-center gap-2">
-				{choice("Any hero or boss", filters.subject, subjects, "subject")}
+				{choice("About anything", filters.subject, subjects, "subject")}
 				{choice("Any tag", filters.tag, tags, "tag")}
 				{choice("Any author", filters.author, authors, "author")}
 				{choice(

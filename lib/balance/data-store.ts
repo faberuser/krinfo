@@ -55,8 +55,10 @@ CREATE TABLE IF NOT EXISTS data_images (
 	type TEXT NOT NULL,
 	width INTEGER NOT NULL,
 	height INTEGER NOT NULL,
-	-- Since when no entry uses it: uploaded without saving, or taken out of its entry.
-	unused_since INTEGER
+	-- Since when nothing uses it: uploaded without saving, or taken out of its entry.
+	unused_since INTEGER,
+	-- The comment it belongs to, instead of an entry.
+	event_id INTEGER REFERENCES events(id)
 );
 `
 
@@ -83,7 +85,7 @@ export interface StoredImage extends DataImage {
 }
 
 /** Permission checks and transactions, shared with the rest of the board. */
-interface Board {
+export interface Board {
 	actor(id: string, ...roles: Role[]): BalanceUser
 	write<T>(work: () => T): T
 }
@@ -214,7 +216,7 @@ export class DataStore {
 			}),
 		)
 		if (about.size > DATA_LIMITS.subjects)
-			throw new BalanceError(`Link at most ${DATA_LIMITS.subjects} heroes or bosses.`)
+			throw new BalanceError(`Link at most ${DATA_LIMITS.subjects} heroes, bosses or other items.`)
 		const imageIds = [...new Set(images.map(String))]
 		if (imageIds.length > DATA_LIMITS.images)
 			throw new BalanceError(`An entry can have at most ${DATA_LIMITS.images} images.`)
@@ -256,7 +258,7 @@ export class DataStore {
 			imageIds.forEach((image, position) => {
 				const { changes } = this.run(
 					`UPDATE data_images SET entry_id = ?, position = ?, unused_since = NULL
-					WHERE id = ? AND entry_id IS NULL`,
+					WHERE id = ? AND entry_id IS NULL AND event_id IS NULL`,
 					entryId,
 					position,
 					image,
@@ -405,16 +407,42 @@ export class DataStore {
 		return path.join(this.imageFolder, small ? `${id}-small` : id)
 	}
 
-	/** Delete images that no entry has used for a day. */
+	/** Give uploaded images to a comment on a proposal. Part of the transaction that writes the comment. */
+	useInComment(images: string[], eventId: number) {
+		if (images.length > DATA_LIMITS.commentImages)
+			throw new BalanceError(`A comment can have at most ${DATA_LIMITS.commentImages} images.`)
+		images.forEach((image, position) => {
+			const { changes } = this.run(
+				`UPDATE data_images SET event_id = ?, position = ?, unused_since = NULL
+				WHERE id = ? AND entry_id IS NULL AND event_id IS NULL`,
+				eventId,
+				position,
+				image,
+			)
+			if (!changes) throw new BalanceError("An image is no longer there. Remove it and add it again.")
+		})
+	}
+
+	/** The images in a proposal's comments, by event. */
+	commentImages(target: string): Map<number, DataImage[]> {
+		const rows = this.all<DataImage & { event_id: number }>(
+			`SELECT i.* FROM data_images i JOIN events e ON e.id = i.event_id WHERE e.target = ? ORDER BY i.position`,
+			target,
+		)
+		const image = ({ id, name, width, height }: DataImage) => ({ id, name, width, height })
+		return new Map([...Map.groupBy(rows, (row) => row.event_id)].map(([id, images]) => [id, images.map(image)]))
+	}
+
+	/** Delete images that nothing has used for a day. */
 	removeUnusedImages(now = Date.now()) {
 		const unused = this.all<{ id: string }>(
-			"SELECT id FROM data_images WHERE entry_id IS NULL AND unused_since < ?",
+			"SELECT id FROM data_images WHERE entry_id IS NULL AND event_id IS NULL AND unused_since < ?",
 			now - UNUSED_IMAGE_MS,
 		)
 		for (const { id } of unused) {
 			try {
 				for (const small of [false, true]) fs.rmSync(this.imageFile(id, small), { force: true })
-				this.run("DELETE FROM data_images WHERE id = ? AND entry_id IS NULL", id)
+				this.run("DELETE FROM data_images WHERE id = ? AND entry_id IS NULL AND event_id IS NULL", id)
 			} catch (error) {
 				console.error("Couldn't delete an unused image:", error)
 			}

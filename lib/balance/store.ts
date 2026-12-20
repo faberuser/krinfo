@@ -6,6 +6,7 @@ import { DataStore } from "@/lib/balance/data-store"
 import { BalanceError, checkText } from "@/lib/balance/errors"
 import { LIMITS, TARGET_KINDS, targetKey, type ProposalEntry, type TargetKind } from "@/lib/balance/parse"
 import { canEdit, needsReview } from "@/lib/balance/status"
+import { ToolStore } from "@/lib/balance/tool-store"
 import {
 	ENVIRONMENTS,
 	GIVEN_ROLES,
@@ -151,11 +152,14 @@ export class BalanceStore {
 	private lastBackup = ""
 	/** The Data tab: notes and screenshots behind the changes. */
 	readonly data: DataStore
+	/** The Tools tab: files for testing. */
+	readonly tools: ToolStore
 
 	constructor(
 		private readonly file: string,
 		private readonly owners: ReadonlySet<string>,
-		imageFolder = path.join(path.dirname(file), "images"),
+		/** Where the folders with uploaded images and files are. */
+		uploads = path.dirname(file),
 	) {
 		if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true })
 		this.db = new Database(file)
@@ -165,10 +169,13 @@ export class BalanceStore {
 		this.addColumn("users", "pings", "INTEGER NOT NULL DEFAULT 1")
 		this.addColumn("users", "viewer", "INTEGER NOT NULL DEFAULT 0")
 		this.addColumn("revisions", "overridden_by", "TEXT REFERENCES users(id)")
-		this.data = new DataStore(this.db, imageFolder, {
-			actor: (id, ...roles) => this.actor(id, ...roles),
-			write: (work) => this.write(work),
-		})
+		const board = {
+			actor: (id: string, ...roles: Role[]) => this.actor(id, ...roles),
+			write: <T>(work: () => T) => this.write(work),
+		}
+		this.data = new DataStore(this.db, path.join(uploads, "images"), board)
+		this.addColumn("data_images", "event_id", "INTEGER REFERENCES events(id)")
+		this.tools = new ToolStore(this.db, path.join(uploads, "files"), board)
 	}
 
 	close() {
@@ -250,8 +257,12 @@ export class BalanceStore {
 		return user?.role ? user : null
 	}
 
-	/** Record a Discord sign-in. New people get no role, which makes them an access request. */
-	signIn(profile: { id: string; username: string; name: string }): string {
+	/**
+	 * Record a Discord sign-in. New people get no role, which makes them an access request, unless
+	 * `editor` is set: then they join as an editor. That never changes a role an owner gave, nor lets
+	 * back in someone an owner declined or removed.
+	 */
+	signIn(profile: { id: string; username: string; name: string }, editor = false): string {
 		const token = randomBytes(32).toString("base64url")
 		const now = Date.now()
 		this.write(() => {
@@ -263,6 +274,11 @@ export class BalanceStore {
 				profile.name,
 				now,
 			)
+			if (editor && !this.owners.has(profile.id))
+				this.run(
+					"UPDATE users SET role = 'member' WHERE id = ? AND role IS NULL AND viewer = 0 AND declined = 0",
+					profile.id,
+				)
 			this.run("DELETE FROM sessions WHERE expires_at < ?", now)
 			this.run("INSERT INTO sessions VALUES (?, ?, ?)", hashToken(token), profile.id, now + SESSION_MS)
 		})
@@ -633,6 +649,7 @@ export class BalanceStore {
 	}
 
 	events(key: string): EventView[] {
+		const images = this.data.commentImages(key)
 		return this.all<{
 			id: number
 			kind: string
@@ -649,14 +666,15 @@ export class BalanceStore {
 			revision: row.number,
 			name: row.name,
 			detail: row.detail,
+			images: images.get(row.id) ?? [],
 			createdAt: row.created_at,
 		}))
 	}
 
 	// ---- changing --------------------------------------------------------------
 
-	private event(target: string, number: number, userId: string, kind: string, detail = "") {
-		this.run(
+	private event(target: string, number: number, userId: string, kind: string, detail = ""): number {
+		const { lastInsertRowid } = this.run(
 			"INSERT INTO events (target, number, user_id, kind, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
 			target,
 			number,
@@ -665,6 +683,7 @@ export class BalanceStore {
 			detail,
 			Date.now(),
 		)
+		return Number(lastInsertRowid)
 	}
 
 	/** The newest revision, provided it is still the one the person was looking at. */
@@ -703,7 +722,7 @@ export class BalanceStore {
 	 * reviewed the import (0 for a new one), so nobody's later work is replaced unseen.
 	 */
 	propose(actorId: string, entries: (ProposalEntry & { expected: number })[]) {
-		if (!Array.isArray(entries) || !entries.length) throw new BalanceError("Add at least one hero or boss.")
+		if (!Array.isArray(entries) || !entries.length) throw new BalanceError("Add at least one change.")
 		if (entries.length > LIMITS.entries) throw new BalanceError(`Submit at most ${LIMITS.entries} changes at once.`)
 		this.write(() => {
 			const actor = this.actor(actorId)
@@ -761,10 +780,6 @@ export class BalanceStore {
 						)
 					if (target.stage !== "review" && target.stage !== "approved")
 						throw new BalanceError(`${target.name} r${target.number} is no longer in review.`)
-					if (target.authorId === actor.id)
-						throw new BalanceError(
-							`You wrote ${target.name} r${target.number}, so someone else has to review it.`,
-						)
 				} else if (target.environments.test !== target.number) {
 					throw new BalanceError(`${target.name} r${target.number} isn't on the test server.`)
 				}
@@ -783,7 +798,7 @@ export class BalanceStore {
 		})
 	}
 
-	/** An owner approves right away, whatever the votes say and even on their own revision. */
+	/** An owner approves right away, whatever the votes say. */
 	override(actorId: string, refs: RevisionRef[]) {
 		this.write(() => {
 			const actor = this.actor(actorId, "owner")
@@ -822,13 +837,14 @@ export class BalanceStore {
 		for (const target of this.targets()) if (target.status === "review") this.recount(target.key, actorId)
 	}
 
-	comment(actorId: string, key: string, comment: string) {
-		const text = checkText(comment, "The comment", LIMITS.comment)
+	/** A text, images or both. */
+	comment(actorId: string, key: string, comment: string, images: string[] = []) {
+		const text = checkText(comment, "The comment", LIMITS.comment, !images.length)
 		this.write(() => {
 			const actor = this.actor(actorId)
 			const target = this.target(key)
 			if (!target) throw new BalanceError("That proposal doesn't exist.")
-			this.event(key, target.number, actor.id, "comment", text)
+			this.data.useInComment(images, this.event(key, target.number, actor.id, "comment", text))
 		})
 	}
 

@@ -2,10 +2,10 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useState, useTransition, type ClipboardEvent, type DragEvent, type FormEvent } from "react"
+import { useState, useTransition, type FormEvent } from "react"
 import Notice from "@/app/balance/components/notice"
 import FolderSelect from "@/app/balance/data/components/folder-select"
-import ImageField, { addFiles, type Shot } from "@/app/balance/data/components/image-field"
+import ImageField, { addFiles, uploadProblem, useFileDrop, type Shot } from "@/app/balance/components/image-field"
 import { SubjectField, TagField } from "@/app/balance/data/components/label-fields"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -46,28 +46,10 @@ export default function EntryForm({
 	const [subjects, setSubjects] = useState(entry?.subjects ?? startSubjects)
 	const [shots, setShots] = useState<Shot[]>((entry?.images ?? []).map(({ id, name }) => ({ key: id, id, name })))
 	const [error, setError] = useState<string>()
-	const [dropping, setDropping] = useState(false)
 	const [pending, startTransition] = useTransition()
 
-	const uploading = shots.some((shot) => !shot.id && !shot.error)
-	const refused = shots.filter((shot) => shot.error).length
-
-	function paste(event: ClipboardEvent) {
-		const files = [...event.clipboardData.files]
-		// Copied table cells come as text and as a picture of it. The text is what people want.
-		if (!files.length || event.clipboardData.types.includes("text/plain")) return
-		event.preventDefault()
-		void addFiles(files, setShots)
-	}
-
-	const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files")
-
-	function drop(event: DragEvent) {
-		setDropping(false)
-		if (!hasFiles(event)) return
-		event.preventDefault()
-		void addFiles([...event.dataTransfer.files], setShots)
-	}
+	const { dropping, handlers } = useFileDrop((files) => void addFiles(files, setShots))
+	const problem = uploadProblem(shots)
 
 	function submit(event: FormEvent) {
 		event.preventDefault()
@@ -92,19 +74,7 @@ export default function EntryForm({
 	}
 
 	return (
-		<form
-			onSubmit={submit}
-			onPaste={paste}
-			onDragOver={(event) => {
-				if (!hasFiles(event)) return
-				event.preventDefault()
-				setDropping(true)
-			}}
-			onDragLeave={(event) => {
-				if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false)
-			}}
-			onDrop={drop}
-		>
+		<form onSubmit={submit} {...handlers}>
 			<Card className={cn(dropping && "border-primary bg-accent/40")}>
 				<CardContent>
 					<fieldset disabled={pending} className="space-y-5">
@@ -150,7 +120,7 @@ export default function EntryForm({
 							<p className="text-sm font-medium">About</p>
 							<SubjectField known={knownSubjects} value={subjects} onChange={setSubjects} />
 							<p className="text-sm text-muted-foreground">
-								The entry also shows on the balance proposal of each hero or boss you add.
+								The entry also shows on the balance proposal of each one you add.
 							</p>
 						</div>
 						<div className="space-y-2">
@@ -159,17 +129,14 @@ export default function EntryForm({
 						</div>
 						{error && <Notice kind="error">{error}</Notice>}
 						<div className="flex flex-wrap items-center gap-2 border-t pt-5">
-							<Button disabled={pending || uploading || refused > 0 || !title.trim()}>
+							<Button disabled={pending || problem !== null || !title.trim()}>
 								{pending ? "Saving" : entry ? "Save changes" : "Add entry"}
 							</Button>
 							<Button asChild variant="ghost">
 								<Link href={back}>Cancel</Link>
 							</Button>
 							<p role="status" className="text-sm text-muted-foreground">
-								{uploading
-									? "Uploading images"
-									: refused > 0 &&
-										`Remove the ${refused === 1 ? "image" : `${refused} images`} that couldn't be uploaded.`}
+								{problem}
 							</p>
 						</div>
 					</fieldset>

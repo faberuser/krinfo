@@ -41,7 +41,7 @@ const addFolder = (name: string, parent: number | null = null) => {
 
 beforeEach(() => {
 	folder = fs.mkdtempSync(path.join(os.tmpdir(), "balance-data-"))
-	board = new BalanceStore(":memory:", new Set(["owner"]), path.join(folder, "images"))
+	board = new BalanceStore(":memory:", new Set(["owner"]), folder)
 	for (const id of ["owner", "approver", "editor", "viewer", "stranger"])
 		board.signIn({ id, username: id, name: id[0].toUpperCase() + id.slice(1) })
 	board.setRole("owner", "approver", "approver")

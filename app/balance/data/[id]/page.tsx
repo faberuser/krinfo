@@ -1,12 +1,12 @@
 import { Pencil, RotateCcw, Trash2 } from "lucide-react"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { Fragment } from "react"
 import ActionForm from "@/app/balance/components/action-form"
 import { Portrait, StageBadge, Time } from "@/app/balance/components/display"
 import Notice from "@/app/balance/components/notice"
+import WrittenText from "@/app/balance/components/written-text"
 import Shell from "@/app/balance/components/shell"
-import Gallery from "@/app/balance/data/components/gallery"
+import Gallery from "@/app/balance/components/gallery"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -14,29 +14,6 @@ import { restoreEntriesAction, trashEntriesAction } from "@/lib/balance/actions"
 import { dataPath, folderPath } from "@/lib/balance/data"
 import { balanceStore, requireMember } from "@/lib/balance/session"
 import { KIND_SUFFIX, canEdit } from "@/lib/balance/status"
-
-/** Text as it was written, with web addresses made into links. */
-function Text({ text }: { text: string }) {
-	return (
-		<p className="leading-relaxed break-words whitespace-pre-wrap">
-			{text.split(/(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'])/).map((part, index) =>
-				index % 2 ? (
-					<a
-						key={index}
-						href={part}
-						target="_blank"
-						rel="noreferrer"
-						className="underline underline-offset-4"
-					>
-						{part}
-					</a>
-				) : (
-					<Fragment key={index}>{part}</Fragment>
-				),
-			)}
-		</p>
-	)
-}
 
 export default async function EntryPage({ params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params
@@ -82,7 +59,7 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
 			<div className="grid items-start gap-6 lg:grid-cols-[1fr_18rem]">
 				<Card className="min-w-0">
 					<CardContent className="space-y-5">
-						{entry.body && <Text text={entry.body} />}
+						{entry.body && <WrittenText text={entry.body} />}
 						{entry.images.length > 0 && <Gallery images={entry.images} />}
 						{!entry.body && !entry.images.length && (
 							<p className="text-sm text-muted-foreground">This entry has no text or images yet.</p>
