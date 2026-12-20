@@ -24,18 +24,23 @@ import { ENVIRONMENT_LABELS, type Environment, type EventView } from "@/lib/bala
 function describe({ kind, name, revision, detail }: EventView): string {
 	const server = ENVIRONMENT_LABELS[detail as Environment]?.toLowerCase()
 	const text: Record<string, string> = {
-		proposed: `${name} proposed r${revision}`,
-		approve: `${name} approved r${revision}`,
-		changes: `${name} asked for changes to r${revision}`,
-		approved: `r${revision} has enough approvals and is ready to implement`,
-		override: `${name} approved r${revision} as owner, without the usual approvals`,
-		reopened: `r${revision} went back to review`,
-		pass: `${name} said r${revision} works in test`,
-		fail: `${name} found a problem with r${revision} in test`,
-		closed: `${name} closed r${revision}`,
-		deployed: `${name} marked r${revision} on ${server}`,
-		undeployed: `${name} undid the mark that r${revision} is on ${server}`,
-		comment: `${name} commented on r${revision}`,
+		"proposed": `${name} proposed r${revision}`,
+		"approve": `${name} approved r${revision}`,
+		"changes": `${name} asked for changes to r${revision}`,
+		"approved": `r${revision} has enough approvals and is ready to implement`,
+		"override": `${name} approved r${revision} as owner, without the usual approvals`,
+		"release": `${name} approved r${revision} for release`,
+		"released": `r${revision} has enough approvals to go to staging and live`,
+		"release-override": `${name} approved the release of r${revision} as owner, without the usual approvals`,
+		"unreleased": `r${revision} lost its release approval because of the problem`,
+		"reopened": `r${revision} went back to review`,
+		"pass": `${name} said r${revision} works in test`,
+		"fail": `${name} found a problem with r${revision} in test`,
+		"closed": `${name} closed r${revision}`,
+		"deployed": `${name} marked r${revision} on ${server}`,
+		"auto-deployed": `r${revision} was marked on test, because pull request #${detail} was deployed`,
+		"undeployed": `${name} undid the mark that r${revision} is on ${server}`,
+		"comment": `${name} commented on r${revision}`,
 	}
 	return text[kind] ?? `${name}: ${kind}`
 }
@@ -138,8 +143,10 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 										<h2 className="font-semibold">Implementing this?</h2>
 										<CopyButton text={implementationText([target])}>Copy the changes</CopyButton>
 										<p className="text-muted-foreground">
-											Add this line to the commit:{" "}
-											<code className="break-all text-foreground">{line}</code>
+											Start the commit with &quot;{target.name.toLowerCase()}&quot;, or put this
+											line in the pull request:{" "}
+											<code className="break-all text-foreground">{line}</code>. The Discord bot
+											then marks it as in test once it&apos;s deployed there.
 										</p>
 									</section>
 								</>

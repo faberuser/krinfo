@@ -2,7 +2,9 @@ import { createHash } from "node:crypto"
 import {
 	KIND_SUFFIX,
 	canEdit,
+	canRelease,
 	canReview,
+	needsRelease,
 	needsReview,
 	needsRewrite,
 	needsTesting,
@@ -45,11 +47,16 @@ const COLORS: Record<Stage, number> = {
 	review: 0xf59e0b,
 	approved: 0x3b82f6,
 	test: 0x8b5cf6,
+	ready: 0x14b8a6,
 	staging: 0x06b6d4,
 	live: 0x22c55e,
 	closed: 0x6b7280,
 }
 const RED = 0xef4444
+
+/** The stage a post is about. A post about a tested change asks for its release approval. */
+const stageOf = (kind: Exclude<Notice["kind"], "hello" | "changes" | "fail">): Stage =>
+	kind === "tested" ? "test" : kind
 
 // Discord allows 4096 characters in an embed's description, 25 options in a select, 100 in an option's label.
 const MAX_LIST = 3600
@@ -58,6 +65,15 @@ const MAX_REASON = 600
 const MAX_OPTIONS = 25
 
 export const MINE: BotButton = { label: "What needs me?", id: "mine", style: "secondary" }
+
+/** Their own row, since Discord fits five buttons in one. */
+const voteRows = (votes: BotButton[], others: BotButton[]) => (votes.length ? [votes, others] : [others])
+
+/** For everyone who can edit. An older revision can't be edited any more. */
+const writeButtons = ({ key, number }: RevisionRef, newest = true): BotButton[] => [
+	{ label: "Comment", id: `comment:${key}:${number}`, style: "secondary" },
+	...(newest ? [{ label: "Edit", id: `edit:${key}:${number}`, style: "secondary" } as const] : []),
+]
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 
@@ -128,14 +144,20 @@ export class NoticeWriter {
 			const problems = voters(target, "fail")
 			const works = voters(target, "pass")
 			if (problems.length) return `problem found by ${problems.join(", ")}`
-			if (works.length) return `in test, works for ${works.join(", ")}`
+			if (works.length)
+				return `works for ${works.join(", ")}, ${voters(target, "release").length} of ${this.required} release approvals`
 		}
 		return STAGE_LABELS[target.stage].toLowerCase()
 	}
 
 	private status(target: TargetView, number: number): string {
 		if (target.number !== number) return `Replaced by r${target.number}.`
-		const approved = target.stage === "review" ? voters(target, "approve") : []
+		const approved =
+			target.stage === "review"
+				? voters(target, "approve")
+				: target.stage === "test"
+					? voters(target, "release")
+					: []
 		return nextStep(target, this.required) + (approved.length ? ` Approved by ${approved.join(", ")}.` : "")
 	}
 
@@ -195,12 +217,13 @@ export class NoticeWriter {
 		if (target.stage === "review")
 			return [
 				{ label: "Approve", id: `approve:${ref}`, style: "success" },
-				{ label: "Request changes", id: `changes:${ref}`, style: "danger" },
+				{ label: "Block until changed", id: `changes:${ref}`, style: "danger" },
 			]
 		if (target.stage === "test")
 			return [
 				{ label: "Works in test", id: `pass:${ref}`, style: "success" },
 				{ label: "Found a problem", id: `fail:${ref}`, style: "danger" },
+				{ label: "Approve for release", id: `release:${ref}`, style: "primary" },
 			]
 		return []
 	}
@@ -245,6 +268,8 @@ export class NoticeWriter {
 				fail: `${actor} found a problem in ${name}`,
 				approved: `Ready to implement: ${name}`,
 				test: `On the test server: ${name}`,
+				tested: `Works in test, needs release approval: ${name}`,
+				ready: `Ready for staging: ${name}`,
 				staging: `On staging: ${name}`,
 				live: `Live: ${name}`,
 			}
@@ -252,18 +277,23 @@ export class NoticeWriter {
 				notice.kind === "changes" || notice.kind === "fail"
 					? reason.trim()
 					: notice.kind === "approved"
-						? `${this.text(single, number)}\nLine for the commit: \`Proposal: ${single.key}-r${number}\``
-						: notice.kind === "review" || notice.kind === "test"
+						? `${this.text(single, number)}\nLine for the pull request: \`Proposal: ${single.key}-r${number}\``
+						: notice.kind === "review" || notice.kind === "test" || notice.kind === "tested"
 							? this.text(single, number)
 							: ""
-			const votable = single.number === number && single.stage === notice.kind
+			const stage = notice.kind === "changes" || notice.kind === "fail" ? null : stageOf(notice.kind)
+			const votable = single.number === number && single.stage === stage
 			message.embed = {
 				title: clip(plain(titles[notice.kind]), 256),
 				url: this.url(single),
 				description: [body, status].filter(Boolean).join("\n"),
-				color: notice.kind === "changes" || notice.kind === "fail" ? RED : COLORS[notice.kind],
+				color: stage ? COLORS[stage] : RED,
 			}
-			message.rows = [[...(votable ? this.voteButtons(single) : []), MINE, this.open(this.url(single))]]
+			message.rows = voteRows(votable ? this.voteButtons(single) : [], [
+				...writeButtons(refs[0], single.number === number),
+				MINE,
+				this.open(this.url(single)),
+			])
 			return message
 		}
 
@@ -272,22 +302,25 @@ export class NoticeWriter {
 			review: `${count} to review`,
 			approved: `Ready to implement: ${count}`,
 			test: `On the test server: ${count}`,
+			tested: `Works in test, needs release approval: ${count}`,
+			ready: `Ready for staging: ${count}`,
 			staging: `On staging: ${count}`,
 			live: `Live: ${count}`,
 		}
 		const kind = notice.kind as keyof typeof titles
-		const votable = current.filter((target) => target.stage === kind)
+		const votable = current.filter((target) => target.stage === stageOf(kind))
 		message.embed = {
 			title: clip(plain(titles[kind]), 256),
 			description: `${kind === "review" ? `Written by ${plain(actor)}\n` : ""}${this.list(refs)}`,
-			color: COLORS[kind],
+			color: COLORS[stageOf(kind)],
 		}
 		if (kind === "review") message.rows.push(...this.pickers(votable, "Read and vote on one change", 4))
 		if (kind === "test") message.rows.push(...this.pickers(votable, "Say how one change went", 4))
+		if (kind === "tested") message.rows.push(...this.pickers(votable, "Approve one change for release", 4))
 		const buttons: BotButton[] = []
 		if (kind === "review" && votable.length)
 			buttons.push({ label: "Approve all", id: `all:${notice.id}`, style: "success" })
-		buttons.push(MINE, this.open(`${this.siteUrl}/balance?show=${kind}`))
+		buttons.push(MINE, this.open(`${this.siteUrl}/balance?show=${stageOf(kind)}`))
 		message.rows.push(buttons)
 		return message
 	}
@@ -299,7 +332,12 @@ export class NoticeWriter {
 		const mine = target.votes.filter((vote) => vote.userId === user.id).map((vote) => vote.verdict)
 		const allowed = (target.stage === "test" && canEdit(user)) || canReview(user, target)
 		const votes = allowed
-			? this.voteButtons(target).filter((button) => !mine.some((v) => "id" in button && button.id.startsWith(v)))
+			? this.voteButtons(target).filter(
+					(button) =>
+						"id" in button &&
+						!mine.some((verdict) => button.id.startsWith(`${verdict}:`)) &&
+						(!button.id.startsWith("release:") || canRelease(user, target)),
+				)
 			: []
 		const older = target.number !== number ? `r${number} was replaced. This is the newest revision.\n` : ""
 		const own =
@@ -315,7 +353,7 @@ export class NoticeWriter {
 				description: `${older}${this.text(target, target.number)}\n**Now:** ${plain(clip(this.status(target, target.number), 500))}${own}`,
 				color: COLORS[target.stage],
 			},
-			rows: [[...votes, MINE, this.open(this.url(target))]],
+			rows: voteRows(votes, [...(canEdit(user) ? writeButtons(target) : []), MINE, this.open(this.url(target))]),
 		}
 	}
 
@@ -324,13 +362,17 @@ export class NoticeWriter {
 		const targets = [...this.targets.values()]
 		const review = targets.filter((target) => needsReview(user, target))
 		const test = targets.filter((target) => needsTesting(user, target))
+		const release = targets.filter((target) => needsRelease(user, target))
 		const rewrite = targets.filter((target) => needsRewrite(user, target))
-		const implement = user.role === "owner" ? targets.filter((target) => target.stage === "approved") : []
+		const owned = (stage: Stage) =>
+			user.role === "owner" ? targets.filter((target) => target.stage === stage) : []
 		const sections = [
 			["To review", review],
+			["To approve for release", release],
 			["To try on the test server", test],
 			["Needs a new revision from you", rewrite],
-			["To implement", implement],
+			["To implement", owned("approved")],
+			["To put on staging", owned("ready")],
 		] as const
 		const some = sections.some(([, list]) => list.length)
 		return {
@@ -348,7 +390,8 @@ export class NoticeWriter {
 			},
 			rows: [
 				...this.pickers(review, "Read and vote on one change", 2),
-				...this.pickers(test, "Say how one change went", 2),
+				...this.pickers(release, "Approve one change for release", 1),
+				...this.pickers(test, "Say how one change went", 1),
 				[this.open()],
 			],
 		}
@@ -357,7 +400,7 @@ export class NoticeWriter {
 	/** Everything that isn't finished, by stage. */
 	board(): BotMessage {
 		const targets = [...this.targets.values()]
-		const sections = (["review", "approved", "test", "staging"] as const)
+		const sections = (["review", "approved", "test", "ready", "staging"] as const)
 			.map((stage) => [STAGE_LABELS[stage], targets.filter((target) => target.stage === stage)] as const)
 			.filter(([, list]) => list.length)
 		return {
@@ -379,6 +422,22 @@ export class NoticeWriter {
 		}
 	}
 
+	commented(key: string): BotMessage {
+		const target = this.targets.get(key)!
+		return reply(`Your comment on **${plain(this.label(target))}** was saved. Comments don't block anything.`, [
+			MINE,
+			this.open(this.url(target)),
+		])
+	}
+
+	revised(key: string): BotMessage {
+		const target = this.targets.get(key)!
+		return reply(`**${plain(this.label(target))}** is saved. ${nextStep(target, this.required)}`, [
+			MINE,
+			this.open(this.url(target)),
+		])
+	}
+
 	/** After a vote: what it led to. */
 	voted(user: BalanceUser, verdict: string, refs: RevisionRef[]): BotMessage {
 		const said: Record<string, string> = {
@@ -386,6 +445,7 @@ export class NoticeWriter {
 			changes: "You asked for changes to",
 			pass: "You said this works in test:",
 			fail: "You reported a problem in",
+			release: "You approved the release of",
 		}
 		const targets = refs.map(({ key }) => this.targets.get(key)!)
 		if (targets.length > 1) return reply(`${said[verdict]} ${targets.length} changes.\n${this.list(refs)}`, [MINE])
@@ -416,6 +476,18 @@ export class NoticeWriter {
 function clipLines(text: string): string {
 	if (text.length <= 4000) return text
 	return `${text.slice(0, text.lastIndexOf("\n", 3950))}\n…and more on the website`
+}
+
+/** A refusal. What the person wrote comes back whole, so it isn't lost. */
+export function refusal(text: string, written = ""): BotMessage {
+	const message = reply(text, [MINE])
+	if (!written) return message
+	const safe = written.replace(/```/g, "`\u200b``")
+	return {
+		...message,
+		content: text,
+		embed: { title: "What you wrote", description: `\`\`\`\n${safe.slice(0, 4080)}\n\`\`\``, color: COLORS.closed },
+	}
 }
 
 /** A short answer. It goes in an embed, which has room for lists and never pings. */

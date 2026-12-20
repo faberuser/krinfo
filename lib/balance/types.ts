@@ -9,14 +9,19 @@ export type Role = "owner" | "approver" | "member" | "viewer"
 export const GIVEN_ROLES = ["viewer", "member", "approver"] as const
 export type GivenRole = (typeof GIVEN_ROLES)[number]
 export type RevisionStatus = "review" | "approved" | "closed"
-/** Where the newest revision is: its review status until it is on a server. */
-export type Stage = RevisionStatus | Environment
-export type Verdict = "approve" | "changes" | "pass" | "fail"
+/**
+ * Where the newest revision is: its review status until it is on a server. "ready" is on the test
+ * server and approved for release, which covers staging and live.
+ */
+export type Stage = RevisionStatus | Environment | "ready"
+/** "approve" lets a revision be built and tested, "release" lets a tested one go further. */
+export type Verdict = "approve" | "changes" | "pass" | "fail" | "release"
 
 export const STAGE_LABELS: Record<Stage, string> = {
 	review: "In review",
 	approved: "To implement",
 	test: "In test",
+	ready: "Ready for release",
 	staging: "On staging",
 	live: "Live",
 	closed: "Closed",
@@ -26,10 +31,14 @@ export const STAGE_LABELS: Record<Stage, string> = {
 export const PIPELINE: { stage: Stage; hint: string }[] = [
 	{ stage: "review", hint: "Waiting for approvals" },
 	{ stage: "approved", hint: "Approved, not built yet" },
-	{ stage: "test", hint: "Testers are trying it" },
+	{ stage: "test", hint: "Needs testing and a second approval" },
+	{ stage: "ready", hint: "Approved, not on staging yet" },
 	{ stage: "staging", hint: "Final check" },
 	{ stage: "live", hint: "Players have it" },
 ]
+
+/** Staging and live go together: one approval covers both. */
+export const RELEASE_STAGES: Stage[] = ["staging", "live"]
 
 export const ROLE_LABELS: Record<Role, string> = {
 	owner: "Owner",
@@ -42,7 +51,7 @@ export const ENVIRONMENT_LABELS: Record<Environment, string> = { test: "Test", s
 
 export const NEXT_ENVIRONMENT: Partial<Record<Stage, Environment>> = {
 	approved: "test",
-	test: "staging",
+	ready: "staging",
 	staging: "live",
 }
 
@@ -57,7 +66,8 @@ export interface BalanceUser {
 	pings: boolean
 }
 
-export type NoticeKind = "hello" | "review" | "changes" | "approved" | "test" | "fail" | "staging" | "live"
+export type NoticeKind =
+	"hello" | "review" | "changes" | "approved" | "test" | "fail" | "tested" | "ready" | "staging" | "live"
 
 /** One post by the Discord bot. Its text is made from the board, so it can be kept up to date. */
 export interface Notice {
@@ -99,6 +109,10 @@ export interface TargetView {
 	votes: Vote[]
 	/** The owner who approved this revision without the usual approvals. */
 	overriddenBy: string | null
+	/** Approved to go to staging and live. */
+	released: boolean
+	/** The owner who approved the release without the usual approvals. */
+	releaseOverriddenBy: string | null
 }
 
 export interface RevisionView {

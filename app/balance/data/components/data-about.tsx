@@ -36,7 +36,7 @@ export default function DataAbout({ target, user }: { target: TargetView; user: 
 				<Card className="gap-0 overflow-hidden py-0 shadow-none">
 					<ul className="divide-y">
 						{entries.slice(0, SHOWN).map((entry) => (
-							<li key={entry.id}>
+							<li key={entry.id} className="hover:bg-accent/50">
 								<EntrySummary entry={entry} folders={folders} view="list" />
 							</li>
 						))}

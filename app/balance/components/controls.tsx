@@ -2,7 +2,7 @@ import { Check, MessageSquareWarning } from "lucide-react"
 import ActionForm from "@/app/balance/components/action-form"
 import { Button } from "@/components/ui/button"
 import { closeAction, deployAction, overrideAction, undeployAction, voteAction } from "@/lib/balance/actions"
-import { canEdit, canReview } from "@/lib/balance/status"
+import { canEdit, canRelease, canReview, mayRelease } from "@/lib/balance/status"
 import {
 	ENVIRONMENTS,
 	ENVIRONMENT_LABELS,
@@ -27,7 +27,7 @@ function VoteButtons({ target, user, testing }: { target: TargetView; user: Bala
 		: { verdict: "approve" as const, label: "Approve", said: "You approved this." }
 	const bad = testing
 		? { verdict: "fail" as const, label: "Found a problem", said: "You reported a problem." }
-		: { verdict: "changes" as const, label: "Request changes", said: "You asked for changes." }
+		: { verdict: "changes" as const, label: "Block until changed", said: "You blocked this until it's changed." }
 	return (
 		<div className="space-y-2">
 			{(mine(good.verdict) || mine(bad.verdict)) && (
@@ -54,7 +54,7 @@ function VoteButtons({ target, user, testing }: { target: TargetView; user: Bala
 								: `What should change in ${target.name} r${target.number}?`,
 							description: testing
 								? "Everyone on the team can read this. The change then needs a new revision."
-								: "The author can read this and write a new revision. This one can't go ahead until you approve it.",
+								: "This blocks the revision until a new one is written or you approve it. The author is told why. To only say something, leave a comment instead.",
 							confirm: bad.label,
 							reason: testing ? "What happened in the test?" : "What should be different?",
 						}}
@@ -81,12 +81,24 @@ export function TargetControls({ target, user }: { target: TargetView; user: Bal
 				<p className="text-sm text-muted-foreground">You wrote this revision. Approvers review it.</p>
 			)}
 			{target.stage === "review" && target.authorId !== user.id && user.role === "member" && (
-				<p className="text-sm text-muted-foreground">Only approvers can approve. You can leave a comment.</p>
+				<p className="text-sm text-muted-foreground">
+					Only approvers can approve. You can leave a comment, or edit the text to propose a new revision.
+				</p>
 			)}
 			{target.environments.test === target.number && target.stage !== "live" && (
 				<VoteButtons target={target} user={user} testing />
 			)}
-			{user.role === "owner" && target.stage === "review" && <OverrideButton targets={[target]} />}
+			{canRelease(user, target) &&
+				(target.votes.some((vote) => vote.userId === user.id && vote.verdict === "release") ? (
+					<p className="text-sm text-muted-foreground">
+						You approved this for release. To take that back, report a problem.
+					</p>
+				) : (
+					<ReleaseButton targets={[target]} />
+				))}
+			{user.role === "owner" && (target.stage === "review" || target.stage === "test") && (
+				<OverrideButton targets={[target]} />
+			)}
 			{user.role === "owner" && next && <DeployButton targets={[target]} environment={next} />}
 			{beforeServer && (user.role === "owner" || target.authorId === user.id) && (
 				<ActionForm
@@ -127,6 +139,29 @@ export function ApproveButton({ targets }: { targets: TargetView[] }) {
 	)
 }
 
+/** The second approval, after testing: it covers staging and live. */
+export function ReleaseButton({ targets }: { targets: TargetView[] }) {
+	const many = targets.length > 1
+	return (
+		<ActionForm
+			action={voteAction}
+			fields={{ refs: refs(targets), verdict: "release" }}
+			ask={{
+				title: many
+					? `Approve ${targets.length} changes for release?`
+					: `Approve ${names(targets)} for release?`,
+				description: `With enough approvals, ${many ? "they" : "it"} can go to staging and then live. If something still needs adjusting, write a new revision instead.${many ? ` Included: ${names(targets)}.` : ""}`,
+				confirm: "Approve for release",
+			}}
+		>
+			<Button size="sm">
+				<Check />
+				{many ? `Approve ${targets.length} for release` : "Approve for release"}
+			</Button>
+		</ActionForm>
+	)
+}
+
 export function WorksButton({ targets }: { targets: TargetView[] }) {
 	return (
 		<ActionForm
@@ -146,23 +181,25 @@ export function WorksButton({ targets }: { targets: TargetView[] }) {
 	)
 }
 
-/** Owners only: skip the remaining approvals. */
+/** Owners only: skip the remaining approvals of the review or the release. All must be at the same step. */
 export function OverrideButton({ targets }: { targets: TargetView[] }) {
 	const many = targets.length > 1
+	const release = targets[0].stage === "test"
+	const what = release ? "release approval" : "approval"
 	return (
 		<ActionForm
 			action={overrideAction}
 			fields={{ refs: refs(targets) }}
 			ask={{
 				title: many
-					? `Override approval for ${targets.length} changes?`
-					: `Override approval for ${names(targets)}?`,
-				description: `This approves ${many ? names(targets) : "it"} right away, even if approvals are missing or someone asked for changes. The history shows that you did this.`,
+					? `Override ${what} for ${targets.length} changes?`
+					: `Override ${what} for ${names(targets)}?`,
+				description: `This approves ${many ? names(targets) : "it"}${release ? " for staging and live" : ""} right away, even if approvals are missing or someone ${release ? "found a problem" : "asked for changes"}. The history shows that you did this.`,
 				confirm: "Override and approve",
 			}}
 		>
 			<Button size="sm" variant="secondary">
-				{many ? `Override approval for ${targets.length}` : "Override approval"}
+				{many ? `Override ${what} for ${targets.length}` : `Override ${what}`}
 			</Button>
 		</ActionForm>
 	)
@@ -197,11 +234,13 @@ export function ServerCorrections({ target }: { target: TargetView }) {
 				const label = ENVIRONMENT_LABELS[environment].toLowerCase()
 				return (
 					<div key={environment} className="flex flex-wrap gap-2 empty:hidden">
-						{target.status === "approved" && number !== target.number && (
-							<ActionForm action={deployAction} fields={{ refs: refs([target]), environment }}>
-								<Button size="sm" variant="outline">{`Mark r${target.number} on ${label}`}</Button>
-							</ActionForm>
-						)}
+						{target.status === "approved" &&
+							number !== target.number &&
+							(environment === "test" || mayRelease(target)) && (
+								<ActionForm action={deployAction} fields={{ refs: refs([target]), environment }}>
+									<Button size="sm" variant="outline">{`Mark r${target.number} on ${label}`}</Button>
+								</ActionForm>
+							)}
 						{number !== null && (
 							<ActionForm
 								action={undeployAction}

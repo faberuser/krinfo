@@ -17,14 +17,34 @@ import {
 	KIND_SUFFIX,
 	approvedBy,
 	canEdit,
+	needsRelease,
 	needsReview,
 	needsRewrite,
 	needsTesting,
 	nextStep,
 	searchTargets,
 } from "@/lib/balance/status"
-import { PIPELINE, STAGE_LABELS, type BalanceUser, type Stage, type TargetView } from "@/lib/balance/types"
+import {
+	PIPELINE,
+	RELEASE_STAGES,
+	STAGE_LABELS,
+	type BalanceUser,
+	type Stage,
+	type TargetView,
+} from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
+
+/** The steps at the top of the board. Staging and live are one, since one approval covers both. */
+const STEPS: { id: string; label: string; hint: string | null; dot: string; stages: Stage[] }[] = [
+	...PIPELINE.filter(({ stage }) => !RELEASE_STAGES.includes(stage)).map(({ stage, hint }) => ({
+		id: stage,
+		label: STAGE_LABELS[stage],
+		hint,
+		dot: STAGE_DOTS[stage],
+		stages: [stage],
+	})),
+	{ id: "release", label: "Staging and live", hint: null, dot: STAGE_DOTS.live, stages: RELEASE_STAGES },
+]
 
 const changes = (count: number) => `${count} ${count === 1 ? "change" : "changes"}`
 
@@ -34,7 +54,9 @@ function tasks(user: BalanceUser, targets: TargetView[], requests: number) {
 	const rewrite = count((target) => needsRewrite(user, target))
 	const review = count((target) => needsReview(user, target))
 	const test = count((target) => needsTesting(user, target))
+	const release = count((target) => needsRelease(user, target))
 	const implement = user.role === "owner" ? count((target) => target.stage === "approved") : 0
+	const ready = user.role === "owner" ? count((target) => target.stage === "ready") : 0
 	return [
 		{
 			count: requests,
@@ -47,6 +69,8 @@ function tasks(user: BalanceUser, targets: TargetView[], requests: number) {
 			text: `${changes(rewrite)} of yours ${rewrite === 1 ? "needs" : "need"} a new revision`,
 		},
 		{ count: review, href: "/balance?show=mine", text: `${changes(review)} to review` },
+		{ count: release, href: "/balance?show=releasing", text: `${changes(release)} to approve for release` },
+		{ count: ready, href: "/balance?show=ready", text: `${changes(ready)} to put on staging` },
 		{ count: implement, href: "/balance?show=approved", text: `${changes(implement)} to implement` },
 		{ count: test, href: "/balance?show=testing", text: `${changes(test)} to try on the test server` },
 	].filter((task) => task.count > 0)
@@ -54,7 +78,7 @@ function tasks(user: BalanceUser, targets: TargetView[], requests: number) {
 
 function TargetRow({ target, required }: { target: TargetView; required: number }) {
 	return (
-		<div className="relative grid items-center gap-x-4 gap-y-2 px-4 py-3 hover:bg-accent/50 md:grid-cols-[14rem_1fr_15rem_1rem]">
+		<div className="relative grid items-center gap-x-4 gap-y-2 px-4 py-3 md:grid-cols-[14rem_1fr_15rem_1rem]">
 			<div className="flex items-center gap-3">
 				<Portrait kind={target.kind} name={target.name} />
 				<div className="min-w-0">
@@ -143,24 +167,29 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 	const personal: Record<string, { label: string; test: (target: TargetView) => boolean }> = {
 		mine: { label: "Waiting for your review", test: (target) => needsReview(user, target) },
 		testing: { label: "Waiting for you to test", test: (target) => needsTesting(user, target) },
+		releasing: { label: "Waiting for your release approval", test: (target) => needsRelease(user, target) },
 		rewrite: {
 			label: "Yours, waiting for a new revision",
 			test: (target) => needsRewrite(user, target),
 		},
 	}
 	const filter =
-		typeof show === "string" && (Object.hasOwn(personal, show) || Object.hasOwn(STAGE_LABELS, show)) ? show : null
+		typeof show === "string" &&
+		(show === "release" || Object.hasOwn(personal, show) || Object.hasOwn(STAGE_LABELS, show))
+			? show
+			: null
+	const shown = STEPS.find((step) => step.id === filter)?.stages.map(String) ?? [filter]
 	const groups =
 		filter && personal[filter]
 			? [{ id: filter, label: personal[filter].label, items: targets.filter(personal[filter].test) }]
 			: (Object.keys(STAGE_LABELS) as Stage[])
-					.filter((stage) => (filter ? stage === filter : q || stage !== "closed"))
+					.filter((stage) => (filter ? shown.includes(stage) : q || stage !== "closed"))
 					.map((stage) => ({
 						id: stage as string,
 						label: STAGE_LABELS[stage],
 						items: targets.filter((target) => target.stage === stage),
 					}))
-					.filter((group) => filter || group.items.length)
+					.filter((group) => (filter && filter !== "release") || group.items.length)
 	const nothing = q ? `No changes here match “${q}”.` : "Nothing here right now."
 	const todo = tasks(user, everything, requests)
 	const closed = targets.filter((target) => target.stage === "closed").length
@@ -257,10 +286,11 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 					})}
 				</ul>
 				<ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-					{PIPELINE.map(({ stage, hint }) => {
-						const active = filter === stage
+					{STEPS.map(({ id, label, hint, dot, stages }) => {
+						const active = filter === id
+						const count = (...of: Stage[]) => targets.filter((target) => of.includes(target.stage)).length
 						return (
-							<li key={stage}>
+							<li key={id}>
 								<Card
 									className={cn(
 										"h-full gap-0 py-0 shadow-none hover:bg-accent/50",
@@ -268,21 +298,18 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 									)}
 								>
 									<Link
-										href={boardPath(active ? null : stage, kind, q)}
+										href={boardPath(active ? null : id, kind, q)}
 										aria-current={active ? "true" : undefined}
 										className="block h-full rounded-xl p-3"
 									>
 										<span className="flex items-center gap-2 text-sm font-medium">
-											<span
-												aria-hidden="true"
-												className={cn("size-2 rounded-full", STAGE_DOTS[stage])}
-											/>
-											{STAGE_LABELS[stage]}
+											<span aria-hidden="true" className={cn("size-2 rounded-full", dot)} />
+											{label}
 										</span>
-										<span className="mt-1 block text-2xl font-semibold">
-											{targets.filter((target) => target.stage === stage).length}
+										<span className="mt-1 block text-2xl font-semibold">{count(...stages)}</span>
+										<span className="text-xs text-muted-foreground">
+											{hint ?? `${count("staging")} on staging, ${count("live")} live`}
 										</span>
-										<span className="text-xs text-muted-foreground">{hint}</span>
 									</Link>
 								</Card>
 							</li>
