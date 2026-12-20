@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, test } from "bun:test"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import Database from "libsql"
 import { handleBot, type BotPost } from "@/lib/balance/bot"
 import { lineDiff, type BotMessage } from "@/lib/balance/notices"
 import { parseProposals, targetKey, type KnownNames } from "@/lib/balance/parse"
 import { diffRevisions } from "@/lib/balance/revision-diff"
 import { returnPath, withReturn } from "@/lib/balance/return-path"
-import { searchTargets } from "@/lib/balance/status"
+import { nextStep, searchTargets } from "@/lib/balance/status"
 import { BalanceStore } from "@/lib/balance/store"
 
 const known: KnownNames = {
@@ -345,6 +349,7 @@ describe("BalanceStore", () => {
 		expect(() => store.vote("4", r(1), "pass")).toThrow("test server")
 		expect(() => store.deploy("2", r(1), "test")).toThrow("permission")
 		store.deploy("1", r(1), "test")
+		store.vote("3", r(1), "release")
 		store.deploy("1", r(1), "live")
 		store.vote("4", r(1), "fail")
 		store.propose("4", [theo("S2: 35%", 1)])
@@ -356,6 +361,78 @@ describe("BalanceStore", () => {
 		})
 		store.undeploy("1", r(2)[0], "test")
 		expect(store.target("theo")).toMatchObject({ stage: "approved", environments: { test: 1 } })
+	})
+
+	test("staging and live need a second approval after testing", () => {
+		const stage = () => store.target("theo")?.stage
+		store.propose("4", [theo()])
+		store.override("1", r(1))
+		expect(() => store.vote("2", r(1), "release")).toThrow("test server")
+		store.deploy("1", r(1), "test")
+		for (const server of ["staging", "live"] as const)
+			expect(() => store.deploy("1", r(1), server)).toThrow("approved for release")
+		store.vote("4", r(1), "pass")
+		expect(nextStep(store.target("theo")!, 2)).toBe(
+			"Works for cat. Needs 2 more approvals before staging and live.",
+		)
+		expect(() => store.vote("4", r(1), "release")).toThrow("permission")
+		// A problem blocks it, and replaces that person's own approval.
+		store.vote("2", r(1), "release")
+		store.vote("2", r(1), "fail", "Too weak")
+		store.vote("3", r(1), "release")
+		store.vote("1", r(1), "release")
+		expect(stage()).toBe("test")
+		store.vote("2", r(1), "release")
+		expect(stage()).toBe("ready")
+		expect(() => store.vote("3", r(1), "release")).toThrow("already approved for release")
+		// A problem found before staging takes the approval back.
+		store.vote("4", r(1), "fail", "Crash")
+		expect(stage()).toBe("test")
+		expect(() => store.deploy("1", r(1), "staging")).toThrow("approved for release")
+		store.vote("4", r(1), "pass")
+		expect(stage()).toBe("ready")
+		// One approval covers both servers.
+		store.deploy("1", r(1), "staging")
+		store.deploy("1", r(1), "live")
+		expect(stage()).toBe("live")
+		// A new revision starts over.
+		store.revise("4", r(1)[0], "S2: 35%", "")
+		expect(store.target("theo")).toMatchObject({ stage: "review", released: false })
+	})
+
+	test("an owner can override the release approval too", () => {
+		store.propose("4", [theo()])
+		store.override("1", r(1))
+		store.deploy("1", r(1), "test")
+		store.vote("4", r(1), "fail", "Crash")
+		expect(() => store.override("2", r(1))).toThrow("permission")
+		store.override("1", r(1))
+		expect(store.target("theo")).toMatchObject({ stage: "ready", releaseOverriddenBy: "owner" })
+		store.deploy("1", r(1), "staging")
+		expect(store.target("theo")?.stage).toBe("staging")
+	})
+
+	test("changes on staging from before release approvals can still go live", () => {
+		const folder = fs.mkdtempSync(path.join(os.tmpdir(), "balance-"))
+		const file = path.join(folder, "b.sqlite3")
+		const first = new BalanceStore(file, new Set(["1"]))
+		first.signIn({ id: "1", username: "owner", name: "owner" })
+		first.propose("1", [theo()])
+		first.override("1", r(1))
+		first.deploy("1", r(1), "test")
+		first.override("1", r(1))
+		first.deploy("1", r(1), "staging")
+		first.close()
+		// What an older version left behind: on staging, without the new columns.
+		const db = new Database(file)
+		db.exec("UPDATE revisions SET release_overridden_by = NULL")
+		db.exec("ALTER TABLE revisions DROP COLUMN released")
+		db.close()
+		const again = new BalanceStore(file, new Set(["1"]))
+		expect(again.target("theo")).toMatchObject({ stage: "staging", released: false })
+		again.deploy("1", r(1), "live")
+		expect(again.target("theo")?.stage).toBe("live")
+		again.close()
 	})
 
 	test("a failed submission saves nothing", () => {
@@ -506,6 +583,29 @@ describe("BalanceStore", () => {
 			press("4", "pass:theo:1")
 			expect(text(press("4", "mine"))).not.toContain("Theo")
 			expect(text(press("4", "mine"))).toContain("Jane")
+		})
+
+		test("a tested change pings approvers, and its approved release pings the owner", () => {
+			store.propose("4", [theo()])
+			store.override("1", r(1))
+			store.deploy("1", r(1), "test")
+			deliver()
+			store.vote("4", r(1), "pass")
+			const tested = deliver()[0].message
+			expect(tested.embed?.title).toBe("Works in test, needs release approval: Theo r1")
+			expect(tested.pings.sort()).toEqual(["2", "3"])
+			expect(text(tested)).toContain("release:theo:1")
+			// Someone else it works for isn't news.
+			store.vote("2", r(1), "pass")
+			expect(deliver().every((post) => post.messageId)).toBe(true)
+			expect(text(press("4", "release:theo:1"))).toContain("permission")
+			expect(text(press("4", "view", { value: "theo:1" }))).not.toContain("release:")
+			expect(text(press("3", "mine"))).toContain("To approve for release")
+			expect(text(press("3", "release:theo:1"))).toContain("Needs 1 more approval before staging")
+			press("2", "release:theo:1")
+			const ready = deliver()[0].message
+			expect(ready.embed?.title).toBe("Ready for staging: Theo r1")
+			expect(ready.pings).toEqual(["1"])
 		})
 
 		test("posts fit Discord's limits", () => {

@@ -164,7 +164,7 @@ export default function EntryList({ items, view, folders, canEdit, trash, canPur
 						<li key={item.id}>
 							<Card
 								className={cn(
-									"relative h-full gap-0 overflow-hidden py-0 shadow-none",
+									"group relative h-full gap-0 overflow-hidden py-0 shadow-none",
 									picked.has(item.id) && "border-primary bg-accent/40",
 								)}
 							>
@@ -182,7 +182,10 @@ export default function EntryList({ items, view, folders, canEdit, trash, canPur
 				<Card className="gap-0 overflow-hidden py-0 shadow-none">
 					<ul className="divide-y">
 						{items.map((item) => (
-							<li key={item.id} className={cn("flex", picked.has(item.id) && "bg-accent/40")}>
+							<li
+								key={item.id}
+								className={cn("flex hover:bg-accent/50", picked.has(item.id) && "bg-accent/40")}
+							>
 								{canEdit && (
 									<Label className="shrink-0 cursor-pointer self-stretch pl-4">{box(item)}</Label>
 								)}

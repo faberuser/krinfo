@@ -5,7 +5,7 @@ import Database from "libsql"
 import { DataStore } from "@/lib/balance/data-store"
 import { BalanceError, checkText } from "@/lib/balance/errors"
 import { LIMITS, TARGET_KINDS, targetKey, type ProposalEntry, type TargetKind } from "@/lib/balance/parse"
-import { canEdit, needsReview } from "@/lib/balance/status"
+import { canEdit, mayRelease, needsRelease, needsReview, voters } from "@/lib/balance/status"
 import { ToolStore } from "@/lib/balance/tool-store"
 import {
 	ENVIRONMENTS,
@@ -64,6 +64,9 @@ CREATE TABLE IF NOT EXISTS revisions (
 	note TEXT NOT NULL,
 	created_at INTEGER NOT NULL,
 	overridden_by TEXT REFERENCES users(id),
+	-- Approved to go to staging and live, after testing.
+	released INTEGER NOT NULL DEFAULT 0,
+	release_overridden_by TEXT REFERENCES users(id),
 	PRIMARY KEY (target, number)
 );
 CREATE INDEX IF NOT EXISTS revisions_round ON revisions (round_id);
@@ -139,6 +142,8 @@ interface RevisionRow {
 	note: string
 	created_at: number
 	overridden_by: string | null
+	released: number
+	release_overridden_by: string | null
 }
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex")
@@ -169,6 +174,8 @@ export class BalanceStore {
 		this.addColumn("users", "pings", "INTEGER NOT NULL DEFAULT 1")
 		this.addColumn("users", "viewer", "INTEGER NOT NULL DEFAULT 0")
 		this.addColumn("revisions", "overridden_by", "TEXT REFERENCES users(id)")
+		this.addColumn("revisions", "released", "INTEGER NOT NULL DEFAULT 0")
+		this.addColumn("revisions", "release_overridden_by", "TEXT REFERENCES users(id)")
 		const board = {
 			actor: (id: string, ...roles: Role[]) => this.actor(id, ...roles),
 			write: <T>(work: () => T) => this.write(work),
@@ -473,6 +480,21 @@ export class BalanceStore {
 			else if (event.kind === "fail" && newest && voted) kind = "fail"
 			else if ((event.kind === "approved" || event.kind === "override") && newest && target.stage === "approved")
 				kind = "approved"
+			else if (
+				// Only the first person it works for: that's when the approvers' turn comes.
+				event.kind === "pass" &&
+				newest &&
+				target.stage === "test" &&
+				!voters(target, "fail").length &&
+				target.votes.find((vote) => vote.verdict === "pass" && vote.counts)?.userId === event.user_id
+			)
+				kind = "tested"
+			else if (
+				(event.kind === "released" || event.kind === "release-override") &&
+				newest &&
+				target.stage === "ready"
+			)
+				kind = "ready"
 			else if (event.kind === "deployed" && newest && target.stage === event.detail) {
 				kind = target.stage as Environment
 			}
@@ -499,7 +521,9 @@ export class BalanceStore {
 					return user.role === "approver" && list.some((target) => needsReview(user, target))
 				if (kind === "changes") return author
 				if (kind === "fail") return author || user.role === "owner"
-				if (kind === "approved") return user.role === "owner"
+				if (kind === "tested")
+					return user.role === "approver" && list.some((target) => needsRelease(user, target))
+				if (kind === "approved" || kind === "ready") return user.role === "owner"
 				if (kind === "test") return author || user.role !== "member"
 				return false
 			}
@@ -599,15 +623,14 @@ export class BalanceStore {
 						deployed.get(`${target.key}\n${environment}`) ?? null,
 					]),
 				) as Record<Environment, number | null>
+				const server = ENVIRONMENTS.findLast((environment) => environments[environment] === revision.number)
 				return {
 					key: target.key,
 					kind: target.kind,
 					name: target.name,
 					number: revision.number,
 					status: revision.status,
-					stage:
-						ENVIRONMENTS.findLast((environment) => environments[environment] === revision.number) ??
-						revision.status,
+					stage: server === "test" && revision.released ? "ready" : (server ?? revision.status),
 					body: revision.body,
 					note: revision.note,
 					authorId: revision.author_id,
@@ -615,6 +638,9 @@ export class BalanceStore {
 					createdAt: revision.created_at,
 					environments,
 					overriddenBy: revision.overridden_by && users.get(revision.overridden_by)!.name,
+					released: Boolean(revision.released),
+					releaseOverriddenBy:
+						revision.release_overridden_by && users.get(revision.release_overridden_by)!.name,
 					votes: (votes.get(`${target.key}\n${revision.number}`) ?? []).map((vote) => {
 						const user = users.get(vote.user_id)!
 						const testing = vote.verdict === "pass" || vote.verdict === "fail"
@@ -768,9 +794,10 @@ export class BalanceStore {
 	vote(actorId: string, refs: RevisionRef[], verdict: Verdict, reason = "") {
 		const detail = checkText(reason, "The explanation", LIMITS.comment, false)
 		const review = verdict === "approve" || verdict === "changes"
-		if (!review && verdict !== "pass" && verdict !== "fail") throw new BalanceError("Unknown vote.")
+		const release = verdict === "release"
+		if (!review && !release && verdict !== "pass" && verdict !== "fail") throw new BalanceError("Unknown vote.")
 		this.write(() => {
-			const actor = review ? this.actor(actorId, "owner", "approver") : this.actor(actorId)
+			const actor = review || release ? this.actor(actorId, "owner", "approver") : this.actor(actorId)
 			for (const ref of refs) {
 				const target = this.current(ref)
 				if (review) {
@@ -782,30 +809,52 @@ export class BalanceStore {
 						throw new BalanceError(`${target.name} r${target.number} is no longer in review.`)
 				} else if (target.environments.test !== target.number) {
 					throw new BalanceError(`${target.name} r${target.number} isn't on the test server.`)
+				} else if (release && target.stage !== "test") {
+					throw new BalanceError(`${target.name} r${target.number} is already approved for release.`)
 				}
+				// Nobody can both report a problem and approve the release.
+				if (release || verdict === "fail")
+					this.run(
+						"DELETE FROM votes WHERE target = ? AND number = ? AND user_id = ? AND verdict = ?",
+						target.key,
+						target.number,
+						actor.id,
+						release ? "fail" : "release",
+					)
 				this.run(
 					`INSERT INTO votes VALUES (?, ?, ?, ?, ?)
 					ON CONFLICT (target, number, user_id, phase) DO UPDATE SET verdict = excluded.verdict`,
 					target.key,
 					target.number,
 					actor.id,
-					review ? "review" : "test",
+					review ? "review" : release ? "release" : "test",
 					verdict,
 				)
 				this.event(target.key, target.number, actor.id, verdict, detail)
 				if (review) this.recount(target.key, actor.id)
+				else this.recountRelease(target.key, actor.id)
 			}
 		})
 	}
 
-	/** An owner approves right away, whatever the votes say. */
+	/** An owner approves right away, whatever the votes say: a review, or the release of one in test. */
 	override(actorId: string, refs: RevisionRef[]) {
 		this.write(() => {
 			const actor = this.actor(actorId, "owner")
 			for (const ref of refs) {
 				const target = this.current(ref)
+				if (target.stage === "test") {
+					this.run(
+						"UPDATE revisions SET released = 1, release_overridden_by = ? WHERE target = ? AND number = ?",
+						actor.id,
+						target.key,
+						target.number,
+					)
+					this.event(target.key, target.number, actor.id, "release-override")
+					continue
+				}
 				if (target.stage !== "review")
-					throw new BalanceError(`${target.name} r${target.number} is no longer in review.`)
+					throw new BalanceError(`${target.name} r${target.number} is no longer waiting for approval.`)
 				this.run(
 					"UPDATE revisions SET status = 'approved', overridden_by = ? WHERE target = ? AND number = ?",
 					actor.id,
@@ -832,9 +881,29 @@ export class BalanceStore {
 		}
 	}
 
+	/** The same for going to staging and live. A problem found before staging takes it back. */
+	private recountRelease(key: string, actorId: string) {
+		const target = this.target(key)!
+		const blocked = voters(target, "fail").length > 0
+		if (target.stage === "test" && !blocked && voters(target, "release").length >= this.requiredApprovals()) {
+			this.run("UPDATE revisions SET released = 1 WHERE target = ? AND number = ?", key, target.number)
+			this.event(key, target.number, actorId, "released")
+		} else if (target.stage === "ready" && blocked) {
+			this.run(
+				"UPDATE revisions SET released = 0, release_overridden_by = NULL WHERE target = ? AND number = ?",
+				key,
+				target.number,
+			)
+			this.event(key, target.number, actorId, "unreleased")
+		}
+	}
+
 	/** After a rule change. Revisions that were already approved stay approved. */
 	private recountReviews(actorId: string) {
-		for (const target of this.targets()) if (target.status === "review") this.recount(target.key, actorId)
+		for (const target of this.targets()) {
+			if (target.status === "review") this.recount(target.key, actorId)
+			else if (target.stage === "test") this.recountRelease(target.key, actorId)
+		}
 	}
 
 	/** A text, images or both. */
@@ -874,6 +943,10 @@ export class BalanceStore {
 				if (target.status !== "approved")
 					throw new BalanceError(`${target.name} r${target.number} isn't approved.`)
 				if (target.environments[environment] === target.number) continue
+				if (environment !== "test" && !mayRelease(target))
+					throw new BalanceError(
+						`${target.name} r${target.number} isn't approved for release yet. That happens after testing.`,
+					)
 				this.run(
 					"INSERT INTO deployments (target, number, environment) VALUES (?, ?, ?)",
 					target.key,

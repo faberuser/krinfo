@@ -1,12 +1,18 @@
 "use client"
 
 import { useState, type ReactNode } from "react"
-import { ApproveButton, DeployButton, OverrideButton, WorksButton } from "@/app/balance/components/controls"
+import {
+	ApproveButton,
+	DeployButton,
+	OverrideButton,
+	ReleaseButton,
+	WorksButton,
+} from "@/app/balance/components/controls"
 import CopyButton from "@/app/balance/components/copy-button"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
-import { KIND_SUFFIX, implementationText, needsReview, needsTesting } from "@/lib/balance/status"
+import { KIND_SUFFIX, implementationText, needsRelease, needsReview, needsTesting } from "@/lib/balance/status"
 import { NEXT_ENVIRONMENT, type BalanceUser, type TargetView } from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
 
@@ -37,12 +43,15 @@ export default function PickList({ user, label, items, cards }: PickListProps) {
 			(target) =>
 				needsReview(user, target) ||
 				needsTesting(user, target) ||
+				needsRelease(user, target) ||
 				target.stage === "approved" ||
-				(owner && (target.stage === "review" || NEXT_ENVIRONMENT[target.stage])),
+				(owner && (target.stage === "review" || target.stage === "test" || NEXT_ENVIRONMENT[target.stage])),
 		)
 	const chosen = pickable.filter((target) => picked.has(id(target)))
 	const toReview = chosen.filter((target) => needsReview(user, target))
 	const toTest = chosen.filter((target) => needsTesting(user, target))
+	const toRelease = chosen.filter((target) => needsRelease(user, target))
+	const inTest = chosen.filter((target) => target.stage === "test")
 	const inReview = chosen.filter((target) => target.stage === "review")
 	const approved = chosen.filter((target) => target.stage === "approved")
 	const stages = new Set(chosen.map((target) => target.stage))
@@ -58,7 +67,7 @@ export default function PickList({ user, label, items, cards }: PickListProps) {
 	const highlight = (target: TargetView) => picked.has(id(target)) && "bg-accent/40"
 	const row = ({ target, content }: PickItem) => (
 		<div className="flex items-start">
-			{pickable.length > 1 && (
+			{pickable.length > 0 && (
 				<Label className={cn("shrink-0 cursor-pointer pl-4", cards ? "pt-6" : "self-center py-5")}>
 					{pickable.includes(target) ? (
 						<Checkbox
@@ -77,7 +86,7 @@ export default function PickList({ user, label, items, cards }: PickListProps) {
 
 	return (
 		<div className="space-y-2">
-			{pickable.length > 1 && (
+			{pickable.length > 0 && (
 				<Card
 					className={cn(
 						"min-h-12 flex-row flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 text-sm",
@@ -98,6 +107,8 @@ export default function PickList({ user, label, items, cards }: PickListProps) {
 						<div className="flex flex-wrap items-start gap-2">
 							{toReview.length > 0 && <ApproveButton targets={toReview} />}
 							{toTest.length > 0 && <WorksButton targets={toTest} />}
+							{toRelease.length > 0 && <ReleaseButton targets={toRelease} />}
+							{owner && inTest.length > 0 && <OverrideButton targets={inTest} />}
 							{owner && inReview.length > 0 && <OverrideButton targets={inReview} />}
 							{approved.length > 0 && (
 								<CopyButton text={implementationText(approved)}>
@@ -123,7 +134,7 @@ export default function PickList({ user, label, items, cards }: PickListProps) {
 				<Card className="gap-0 overflow-hidden py-0 shadow-none">
 					<ul className="divide-y">
 						{items.map((item) => (
-							<li key={item.target.key} className={cn(highlight(item.target))}>
+							<li key={item.target.key} className={cn("hover:bg-accent/50", highlight(item.target))}>
 								{row(item)}
 							</li>
 						))}

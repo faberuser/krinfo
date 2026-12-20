@@ -38,7 +38,12 @@ export function searchTargets(targets: TargetView[], q: string): TargetView[] {
 export function voters(target: TargetView, verdict: Verdict): string[] {
 	return target.votes
 		.filter((vote) => vote.verdict === verdict)
-		.filter((vote) => vote.counts || (verdict === "approve" && target.status !== "review"))
+		.filter(
+			(vote) =>
+				vote.counts ||
+				(verdict === "approve" && target.status !== "review") ||
+				(verdict === "release" && target.released),
+		)
 		.map((vote) => vote.name)
 }
 
@@ -52,22 +57,35 @@ export function approvedBy(target: TargetView): string | undefined {
 	return parts.length ? parts.join(". ") : undefined
 }
 
+/** Who approved the release, or how many approvals it has so far. */
+export function releaseProgress(target: TargetView, required: number): string | undefined {
+	const names = voters(target, "release")
+	if (target.releaseOverriddenBy) return `Release approved by ${target.releaseOverriddenBy} as owner override`
+	if (target.released) return `Release approved by ${names.join(", ")}`
+	if (target.stage !== "test") return undefined
+	return `${names.length} of ${required} release approvals${names.length ? `: ${names.join(", ")}` : ""}`
+}
+
+const moreApprovals = (count: number) => `${count} more ${count === 1 ? "approval" : "approvals"}`
+
 /** One sentence on where a change stands and what it is waiting for. */
 export function nextStep(target: TargetView, required: number): string {
 	const changes = voters(target, "changes")
 	const problems = voters(target, "fail")
 	const works = voters(target, "pass")
-	const missing = required - voters(target, "approve").length
 	switch (target.stage) {
 		case "review":
 			if (changes.length) return `${changes.join(", ")} asked for changes. It needs a new revision.`
-			return `Needs ${missing} more ${missing === 1 ? "approval" : "approvals"}.`
+			return `Needs ${moreApprovals(required - voters(target, "approve").length)}.`
 		case "approved":
 			return "Approved. Waiting to be built and put on the test server."
 		case "test":
 			if (problems.length) return `${problems.join(", ")} found a problem in test. It needs a new revision.`
-			if (works.length) return `Works for ${works.join(", ")}. Can go to staging.`
+			if (works.length)
+				return `Works for ${works.join(", ")}. Needs ${moreApprovals(required - voters(target, "release").length)} before staging and live.`
 			return "On the test server. Waiting for someone to try it."
+		case "ready":
+			return "Tested and approved for release. Waiting to be put on staging."
 		case "staging":
 			return "On staging. Going live is the last step."
 		case "live":
@@ -92,6 +110,25 @@ export function canReview(user: BalanceUser, target: TargetView) {
 /** Waiting for this person: in review, and not voted on by them yet. */
 export function needsReview(user: BalanceUser, target: TargetView) {
 	return target.stage === "review" && canReview(user, target) && !target.votes.some((vote) => vote.userId === user.id)
+}
+
+/** Those already on staging or live got there before releases needed approval, and may go on. */
+export const mayRelease = (target: TargetView) =>
+	target.released || target.stage === "staging" || target.stage === "live"
+
+/** Approvers and owners decide whether a tested revision may go to staging and live. */
+export function canRelease(user: BalanceUser, target: TargetView) {
+	return (user.role === "owner" || user.role === "approver") && target.stage === "test"
+}
+
+/** Waiting for this person's release approval: it works in test, and nobody found a problem. */
+export function needsRelease(user: BalanceUser, target: TargetView) {
+	return (
+		canRelease(user, target) &&
+		voters(target, "pass").length > 0 &&
+		!voters(target, "fail").length &&
+		!target.votes.some((vote) => vote.userId === user.id && vote.verdict === "release")
+	)
 }
 
 /** On the test server, and this person hasn't said how it went. */

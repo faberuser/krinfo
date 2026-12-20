@@ -65,7 +65,7 @@ export default function EntrySummary({ entry, folders, view }: EntrySummaryProps
 	)
 	if (view === "list")
 		return (
-			<div className="relative flex items-center gap-4 px-4 py-3 hover:bg-accent/50">
+			<div className="relative flex items-center gap-4 px-4 py-3">
 				{cover ? (
 					<Image
 						src={imageUrl(cover.id, true)}
@@ -91,7 +91,7 @@ export default function EntrySummary({ entry, folders, view }: EntrySummaryProps
 			</div>
 		)
 	return (
-		<article className="relative flex h-full flex-col hover:bg-accent/50">
+		<article className="relative flex h-full flex-col group-hover:bg-accent/50">
 			{cover ? (
 				<div className="relative border-b">
 					<Image

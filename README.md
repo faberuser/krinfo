@@ -198,8 +198,12 @@ list of Discord user IDs. Everything else is set by owners on the **Members** pa
   - **Editor**: can also propose, comment, test, and add data and tools.
   - **Approver**: can also approve, including their own changes.
 - **Team**: change what someone may do, or remove them.
-- **Approvals needed**: how many approvals a change needs.
+- **Approvals needed**: how many approvals a change needs, once before it's built and again after testing.
 - **Discord posts**: the channel where epis-bot posts, and who it may ping (below).
+
+A change needs approval twice: before it's built for the test server, and after testing, before it goes to staging and live. One
+release approval covers both servers. A reported problem blocks it, and an adjustment is a new revision that starts over. Owners
+can override either approval.
 
 A change is about a hero, boss or artifact, a bugfix, or something else. In a pasted post, start a name with `Bugfix:` to make it a
 bugfix. Comments can have images.
@@ -244,7 +248,8 @@ channel, with buttons to vote. Votes follow the same rules as on the website. To
    changes. The bot needs View Channel, Send Messages and Embed Links there.
 
 The bot posts about 10 to 25 seconds after the last change, so that several changes become one post, and keeps its posts up to
-date for 30 days. New changes to review ping the approvers but not the owners, who are pinged once a change is approved.
+date for 30 days. New changes to review ping the approvers but not the owners, who are pinged once a change is approved. The same goes for the release: approvers are pinged when a change works in test, owners
+when its release is approved.
 
 Data is kept in `data/balance.sqlite3` (the `balance-data` volume in Docker; `BALANCE_DB_PATH` overrides the path). A copy is made
 in `data/backups` before each day's first change, and the last 14 are kept. They are on the same disk, so also copy them elsewhere.

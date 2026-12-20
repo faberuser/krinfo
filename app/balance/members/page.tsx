@@ -292,7 +292,10 @@ export default async function MembersPage() {
 						</p>
 					</Panel>
 
-					<Panel title="Approvals needed" description="How many people must approve each change.">
+					<Panel
+						title="Approvals needed"
+						description="How many people must approve a change: once before it's built, and again after testing."
+					>
 						<ActionForm action={setRequiredApprovalsAction} className="flex gap-2">
 							<Input
 								key={required}

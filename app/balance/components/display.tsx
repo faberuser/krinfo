@@ -4,7 +4,7 @@ import LetterIcon from "@/app/balance/components/letter-icon"
 import { Badge } from "@/components/ui/badge"
 import { portrait } from "@/lib/balance/names"
 import type { TargetKind } from "@/lib/balance/parse"
-import { approvedBy, voters } from "@/lib/balance/status"
+import { approvedBy, releaseProgress, voters } from "@/lib/balance/status"
 import {
 	ENVIRONMENTS,
 	ENVIRONMENT_LABELS,
@@ -19,6 +19,7 @@ const STAGE_CLASSES: Record<Stage, string> = {
 	review: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
 	approved: "bg-blue-500/15 text-blue-800 dark:text-blue-300",
 	test: "bg-violet-500/15 text-violet-800 dark:text-violet-300",
+	ready: "bg-teal-500/15 text-teal-800 dark:text-teal-300",
 	staging: "bg-cyan-500/15 text-cyan-800 dark:text-cyan-300",
 	live: "bg-green-500/15 text-green-800 dark:text-green-300",
 	closed: "bg-muted text-muted-foreground",
@@ -28,6 +29,7 @@ export const STAGE_DOTS: Record<Stage, string> = {
 	review: "bg-amber-500",
 	approved: "bg-blue-500",
 	test: "bg-violet-500",
+	ready: "bg-teal-500",
 	staging: "bg-cyan-500",
 	live: "bg-green-500",
 	closed: "bg-muted-foreground",
@@ -83,6 +85,7 @@ export function Progress({ target, required }: { target: TargetView; required: n
 		test: [
 			voters(target, "pass").length && `Works for ${voters(target, "pass").join(", ")}`,
 			voters(target, "fail").length && `Problem found by ${voters(target, "fail").join(", ")}`,
+			releaseProgress(target, required),
 		]
 			.filter(Boolean)
 			.join(". "),

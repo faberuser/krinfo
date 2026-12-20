@@ -13,9 +13,10 @@ const STEPS = [
 	["Implement", "With enough approvals, an owner builds it into the game and marks it as on the test server."],
 	[
 		"Test",
-		"Anyone but viewers tries it and says whether it works or what's wrong. Problems go back as a new revision.",
+		"Anyone but viewers tries it and says whether it works or what's wrong. Problems and adjustments go back as a new revision.",
 	],
-	["Release", "It moves to staging for a final check, then live."],
+	["Approve the release", "Approvers approve a second time, now that it's tested. A reported problem blocks this."],
+	["Release", "It moves to staging for a final check, then live. One approval covers both."],
 ]
 
 const ROLES = [
@@ -28,7 +29,7 @@ const ROLES = [
 export default function HowItWorks({ open = false }: { open?: boolean }) {
 	return (
 		<Disclosure title="How it works" defaultOpen={open} variant="outline" className="text-sm">
-			<ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+			<ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 				{STEPS.map(([title, text], index) => (
 					<li key={title}>
 						<p className="font-medium">

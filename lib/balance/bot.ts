@@ -69,7 +69,7 @@ function press(store: BalanceStore, siteUrl: string, request: BotRequest & { typ
 	if (!key) throw new BalanceError("That button no longer works. Use the website instead.")
 	const ref = { key, number: Number(number) }
 	if (action === "view") return writer().card(user, ref.key, ref.number)
-	if (!["approve", "changes", "pass", "fail"].includes(action))
+	if (!["approve", "changes", "pass", "fail", "release"].includes(action))
 		throw new BalanceError("That button no longer works. Use the website instead.")
 	store.vote(user.id, [ref], action as Verdict, request.reason?.slice(0, LIMITS.comment))
 	return writer().voted(user, action, [ref])
