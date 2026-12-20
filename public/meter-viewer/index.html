@@ -123,6 +123,20 @@ button:disabled { opacity:.45; cursor:default; }
 .fl td:nth-child(2), .fl th:nth-child(2), .fl td:nth-child(3), .fl th:nth-child(3) { text-align:left; }
 .fl th { padding:10px 8px; }
 .fl .id { color:var(--dim); font-variant-numeric:tabular-nums; }
+.fl .fl-del { background:none; border:0; padding:4px 6px; cursor:pointer; opacity:0; filter:grayscale(1); font-size:14px; }
+.fl tr:hover .fl-del { opacity:.55; } .fl .fl-del:hover { opacity:1; filter:none; }
+.fl.sel td:nth-child(4), .fl.sel th:nth-child(4) { text-align:left; }
+.fl td.ck, .fl th.ck { width:34px; text-align:center; padding:0 0 0 6px; cursor:pointer; }
+.fl .ck input { accent-color:#7c6cf0; cursor:pointer; width:15px; height:15px; vertical-align:middle; }
+.fl tr.picked td { background:rgba(124,108,240,.10); }
+.gl td:first-child { white-space:normal; }
+.gl tr.gl-strip td { height:auto; padding:2px 8px 10px; border-bottom:1px solid #1b1c21; }
+.gl svg { display:block; width:100%; height:14px; border-radius:3px; background:#24252c; }
+.gl-ax { display:flex; justify-content:space-between; font-size:11px; color:var(--dim); }
+.fl-selbar { display:flex; align-items:center; gap:8px; font-size:13px; }
+.fl-selbar button { background:var(--panel); border:1px solid var(--line); color:var(--text); border-radius:5px; padding:3px 9px; cursor:pointer; font:inherit; }
+.fl-selbar button.danger { background:#5a2328; border-color:#7a2e35; color:#ffd9dc; }
+.fl-selbar button.danger:hover { background:#6d2a30; }
 .fl .enc b { display:block; font-weight:600; margin-top:2px; }
 .fl .tag { display:inline-block; font-size:11px; padding:0 5px; border-radius:3px; background:#34353f; color:#cfd0d8; margin-right:4px; }
 .fl .tag.mode { background:#4b3f78; color:#d9d0ff; }
@@ -870,8 +884,90 @@ function drawBuild(f, u) {
       t === 3 ? `S${Math.floor(p.pos / 2) + 1} ${SIDE(p.pos) === 'light' ? 'Light' : 'Dark'}` : t === 5 ? SIDE(p.pos) : `T${t}`)).join('')}</div></div>`;
   }).join('');
   const other = ps.filter(p => ![1, 2, 3, 5].includes(p.tier));
-  return `<h3 style="margin:4px 0 0">Perks</h3>${perks}${other.length ? `<div class="card"><h3>Other</h3><div class="pkgrid">${other.map(p => perkLine(f, u, p, 'T' + p.tier)).join('')}</div></div>` : ''}
+  return `${gearLines(f, u)}<h3 style="margin:4px 0 0">Perks</h3>${perks}${other.length ? `<div class="card"><h3>Other</h3><div class="pkgrid">${other.map(p => perkLine(f, u, p, 'T' + p.tier)).join('')}</div></div>` : ''}
     <h3 style="margin:18px 0 0">Gear</h3>${drawGear(f, u)}`;
+}
+// ---------- gear lines: conditional "DMG dealt to enemies" options ----------
+// DMG dealt is the attacker's AttackPower stat: every hit is multiplied by (1000 + value) / 1000 (GAME_CODE_FINDINGS,
+// "AMP sources"), and the log samples it at each of the hero's hits (sheets, plugin 0.1.22+). So:
+//  - "by X% when HP is above Y%" (25/95, TM 8106 -> ModAttackPower 250 while HpRatio >= 95%): all such pieces switch
+//    together, so the stat drops by exactly pieces x X% when the line goes off and rises by it when it comes back.
+//  - "by X% every Y sec, max Z times" (3/15): all pieces gain a stack together at each Y sec of fight time
+//    (seen as steps of pieces x X% at 15, 30, 45 ... s). Modelled from the clock, not read from the stat.
+// A line's share of a hit is value / (1000 + the hit's whole DMG dealt).
+function gearLines(f, u) {
+  if (!u.gear) return '';
+  const opts = f.raw.opts || {}, lines = new Map();
+  for (const g of u.gear) for (let i = 7; i + 2 < g.length; i += 3) {
+    const [k, o, v] = [g[i], g[i + 1], g[i + 2]];
+    if (k === 9 || k >= 4) continue;   // closed lines, gems, rune pages
+    const text = (opts[`${o}:${v}`] || '').replace(/\[[0-9a-fA-F]{6}\]|\[-\]/g, '');
+    let m, key, def;
+    if ((m = /DMG dealt to enemies by ([\d.]+)% when HP is above ([\d.]+)%/i.exec(text))) {
+      key = `hp:${m[1]}:${m[2]}`; def = { kind: 'hp', val: +m[1], cond: +m[2], label: `${+m[1]}/${+m[2]}`, what: `+${+m[1]}% DMG dealt while HP is ${+m[2]}% or more` };
+    } else if ((m = /DMG dealt to enemies by ([\d.]+)% every ([\d.]+) sec[\s\S]*?max (\d+) times/i.exec(text))) {
+      key = `st:${m[1]}:${m[2]}:${m[3]}`; def = { kind: 'stack', val: +m[1], every: +m[2], max: +m[3], label: `${+m[1]}/${+m[2]}`, what: `+${+m[1]}% DMG dealt every ${+m[2]} sec, up to ${+m[3]} stacks` };
+    } else continue;
+    if (!lines.has(key)) lines.set(key, { ...def, n: 0 });
+    lines.get(key).n++;
+  }
+  if (!lines.size) return '';
+  const head = `<h3 style="margin:4px 0 0">Gear lines</h3>`;
+  const cols = f.raw.sheetCols || [], pi = cols.indexOf('pdmg'), mi = cols.indexOf('mdmg');
+  const rows = (f.raw.sheets || {})[u.uid];
+  if (!rows || !rows.length || pi < 0) return `${head}<p class="muted">Needs a log from plugin 0.1.22 or newer (the hero's stats over the fight).</p>`;
+  const at = ms => { let lo = 0, hi = rows.length - 1; if (rows[0][0] > ms) return rows[0];
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (rows[m][0] <= ms) lo = m; else hi = m - 1; } return rows[lo]; };
+  const mine = f.hits.filter(h => h.src === u.uid && h.dmg > 0);
+  const total = mine.reduce((s, h) => s + h.dmg, 0);
+  const onMe = f.hits.filter(h => h.tgt === u.uid && h.dmg > 0);
+  const end = f.dur, W = 1000, x = ms => (Math.min(Math.max(ms, 0), end) / end * W).toFixed(1);
+  const sec = ms => `${(ms / 1000).toFixed(1)} s`;
+  const out = [];
+  for (const L of lines.values()) {
+    const S = L.n * L.val * 10;   // the step in the stat (1000 = 100%)
+    let valueAt, strip = '', offs = [];
+    if (L.kind === 'hp') {
+      // walk the stat: a drop of S = off, a rise of S = back on; it starts on (full HP at the start)
+      const tol = Math.max(15, S * 0.04); let on = true, from = 0;
+      for (let k = 1; k < rows.length; k++) {
+        const d = rows[k][pi + 1] - rows[k - 1][pi + 1];
+        if (on && Math.abs(d + S) <= tol) { on = false; from = rows[k][0];
+          const cause = onMe.filter(h => h.ms > rows[k - 1][0] - 100 && h.ms <= rows[k][0] + 100).sort((a, b) => b.dmg - a.dmg)[0];
+          offs.push({ from, to: end, cause }); }
+        else if (!on && Math.abs(d - S) <= tol) { on = true; offs[offs.length - 1].to = rows[k][0]; }
+      }
+      const isOff = ms => offs.some(o => ms >= o.from && ms < o.to);
+      valueAt = ms => isOff(ms) ? 0 : S;
+      strip = `<rect x="0" y="0" width="${W}" height="14" fill="#3f8f5a"/>` + offs.map(o => `<rect x="${x(o.from)}" y="0" width="${Math.max(2, x(o.to) - x(o.from))}" height="14" fill="#d0484f"
+        data-t="${esc(`Off ${sec(o.from)} – ${sec(o.to)}${o.cause ? ` · right after ${skillName(f, o.cause.skill, f.units.get(o.cause.src))} hit for ${fmt(o.cause.dmg)}` : ''}`)}"/>`).join('');
+    } else {
+      const stacks = ms => Math.min(L.max, Math.floor((ms + 200) / (L.every * 1000)));
+      valueAt = ms => stacks(ms) * S;
+      for (let s = 1; s <= L.max; s++) {
+        const a = s * L.every * 1000 - 200; if (a >= end) break;
+        const b = s === L.max ? end : Math.min(end, (s + 1) * L.every * 1000 - 200);
+        strip += `<rect x="${x(a)}" y="${(14 - 14 * s / L.max).toFixed(1)}" width="${x(b) - x(a)}" height="${(14 * s / L.max).toFixed(1)}" fill="#7c6cf0" data-t="${esc(`${s} stack${s > 1 ? 's' : ''} from ${sec(a)}: +${+(s * L.n * L.val).toFixed(1)}% DMG dealt`)}"/>`;
+      }
+    }
+    let onHits = 0, sumVal = 0, owed = 0, lost = 0;
+    for (const h of mine) {
+      const r = at(h.ms), ci = (h.flags & 2) && !(h.flags & 1) && mi >= 0 ? mi : pi, amp = r[ci + 1];
+      const v = valueAt(h.ms);
+      if (v > 0) onHits++;
+      sumVal += v; owed += h.dmg * v / (1000 + amp);
+      if (L.kind === 'hp' && !v) lost += h.dmg * S / (1000 + amp);
+    }
+    const n = mine.length || 1;
+    out.push(`<tr><td><b>${esc(L.label)}</b> ×${L.n}<div class="muted" style="font-size:12px">${esc(L.what)}</div></td>
+      <td>${pct(onHits / n * 100)}</td><td>+${+(sumVal / n / 10).toFixed(1)}%</td><td>${pct(owed / total * 100)}</td>
+      <td>${L.kind === 'hp' ? `${offs.length}× · ${pct(lost / total * 100)}` : '<span class="dash">-</span>'}</td></tr>
+      <tr class="gl-strip"><td colspan="5"><svg viewBox="0 0 ${W} 14" preserveAspectRatio="none">${strip}</svg>
+      <div class="gl-ax"><span>0:00</span><span>${secs(end)}</span></div></td></tr>`);
+  }
+  return `${head}<div class="card"><table class="gl"><thead><tr><th>Line</th><th title="Share of the hero's hits that had it">Uptime</th><th title="Average DMG dealt it gave, over the hero's hits">Avg DMG dealt</th>
+    <th title="Damage that would be gone without it">Share of damage</th><th title="Times it switched off, and the damage that cost">Off · cost</th></tr></thead><tbody>${out.join('')}</tbody></table>
+    <p class="muted" style="margin:8px 0 0">From the hero's DMG dealt stat at each of their hits. ${[...lines.values()].some(L => L.kind === 'hp') ? 'Green: on, red: off (hover for what hit the hero just before). ' : ''}${[...lines.values()].some(L => L.kind === 'stack') ? 'Stacks are counted from the fight clock (one every few seconds, all pieces together). ' : ''}Shares assume the line's DMG dealt simply adds to the rest, as the game does.</p></div>`;
 }
 const GEAR_SLOTS = { 1: 'Weapon', 2: 'Armor', 3: 'Accessory', 4: 'Secondary armor', 5: 'Artifact', 6: 'Orb', 7: 'Treasure', 8: 'Treasure', 9: 'Treasure', 10: 'Treasure' };
 const GEAR_KIND = { 0: '', 1: '', 9: 'closed', 2: 'Enchant', 3: 'TM', 4: 'Gem' };
@@ -1076,9 +1172,9 @@ function drawList() {
   const saved = fights.filter(f => f.file !== LIVE_NAME);
   const ids = new Map(saved.slice().sort((a, b) => a.raw.date.localeCompare(b.raw.date) || a.file.localeCompare(b.file)).map((f, i) => [f, i + 1]));
   $main.innerHTML = `<div class="fl-top"><label class="fl-search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>
-      <input id="flq" placeholder="Search bosses, modes, heroes, dates" value="${esc(view.listQ || '')}"></label><span class="sp" style="flex:1"></span><span class="muted" id="flcount"></span></div>
-    <div class="fl-wrap"><table class="fl"><thead><tr><th style="width:56px">ID</th><th>Encounter</th><th>Team</th><th style="text-align:left">Top hero</th>
-      <th title="Party damage dealt">Performance</th><th title="Party damage per second">DPS</th><th>Duration</th><th>Date</th></tr></thead><tbody id="flbody"></tbody></table></div>
+      <input id="flq" placeholder="Search bosses, modes, heroes, dates" value="${esc(view.listQ || '')}"></label><span class="sp" style="flex:1"></span><span class="fl-selbar" id="flsel"></span><span class="muted" id="flcount"></span></div>
+    <div class="fl-wrap"><table class="fl${CAN_DELETE() ? ' sel' : ''}"><thead><tr>${CAN_DELETE() ? '<th class="ck"><input type="checkbox" id="flall" data-t="Select every fight on this page"></th>' : ''}<th style="width:56px">ID</th><th>Encounter</th><th>Team</th><th style="text-align:left">Top hero</th>
+      <th title="Party damage dealt">Performance</th><th title="Party damage per second">DPS</th><th>Duration</th><th>Date</th>${CAN_DELETE() ? '<th style="width:34px"></th>' : ''}</tr></thead><tbody id="flbody"></tbody></table></div>
     <div class="fl-foot">Rows per page: <select id="flsize">${LIST_PAGE_SIZES.map(n => `<option${n === listSize() ? ' selected' : ''}>${n}</option>`).join('')}</select>
       <span id="flshow"></span><span class="sp"></span>
       <button data-pg="first" title="First page">|&lsaquo;</button><button data-pg="prev" title="Previous page">&lsaquo;</button><button data-pg="next" title="Next page">&rsaquo;</button><button data-pg="last" title="Last page">&rsaquo;|</button></div>`;
@@ -1094,17 +1190,46 @@ function drawList() {
     body.innerHTML = shown.map(f => {
       const li = listInfo(f), live = f.file === LIVE_NAME;
       const tags = li.tags.map(([l, c]) => `<span class="tag ${c}">${esc(l)}</span>`).join('') + (live ? '<span class="live">LIVE</span>' : f.raw.end && f.raw.end !== 'win' && f.raw.end !== 'clear' ? `<span class="tag end">${esc(f.raw.end)}</span>` : '');
-      return `<tr class="r" data-i="${esc(f.file)}"><td class="id">${live ? '' : '#' + ids.get(f)}</td>
+      const ck = CAN_DELETE() ? `<td class="ck">${live ? '' : `<input type="checkbox" data-ck="${esc(f.file)}"${SEL.has(f.file) ? ' checked' : ''}>`}</td>` : '';
+      return `<tr class="r${SEL.has(f.file) ? ' picked' : ''}" data-i="${esc(f.file)}">${ck}<td class="id">${live ? '' : '#' + ids.get(f)}</td>
         <td><div class="cell">${f.boss ? heroIcon(f.boss) : ''}<div class="enc">${tags}<b>${esc(f.boss?.name && !/^CREATURE_NAME_/.test(f.boss.name) ? f.boss.name : 'Unknown enemy')}</b></div></div></td>
         <td><div class="team">${li.heroes.map(r => `<span data-t="${esc(`${r.u.name}: ${fmt(r.dmg)} (${li.total ? (r.dmg / li.total * 100).toFixed(1) : 0}%)`)}">${heroIcon(r.u)}</span>`).join('')}</div></td>
         <td style="text-align:left"><div class="cell">${li.top ? `${heroIcon(li.top.u)}<span>${esc(li.top.u.name || '?')}</span>` : '<span class="dash">-</span>'}</div></td>
         <td>${fmt(li.total)}</td><td>${fmt(li.total / f.dur * 1000)}</td><td>${secs(f.dur)}</td>
-        <td class="muted">${live ? 'running' : esc(f.raw.date)}</td></tr>`;
-    }).join('') || `<tr><td colspan="8" class="muted" style="text-align:center;height:60px">No fights match.</td></tr>`;
+        <td class="muted">${live ? 'running' : esc(f.raw.date)}</td>${CAN_DELETE() ? `<td>${live ? '' : `<button class="fl-del" data-del="${esc(f.file)}" data-t="Delete this fight (it goes to the Recycle Bin)">🗑</button>`}</td>` : ''}</tr>`;
+    }).join('') || `<tr><td colspan="${CAN_DELETE() ? 10 : 8}" class="muted" style="text-align:center;height:60px">No fights match.</td></tr>`;
     document.getElementById('flshow').innerHTML = match.length ? `Showing <b>${from + 1} - ${from + shown.length}</b> of <b>${match.length}</b>` : '';
     document.getElementById('flcount').textContent = q.length ? `${match.length} of ${fights.length} fights` : `${fights.length} fights`;
     const pg = document.querySelectorAll('[data-pg]');
     pg.forEach(bt => bt.disabled = (bt.dataset.pg === 'first' || bt.dataset.pg === 'prev') ? view.listPage === 0 : view.listPage >= pages - 1);
+    body.querySelectorAll('[data-del]').forEach(bt => bt.onclick = e => { e.stopPropagation(); deleteFights([bt.dataset.del], ids); });
+    if (CAN_DELETE()) {
+      for (const n of [...SEL]) if (!fights.some(f => f.file === n)) SEL.delete(n);   // deleted or gone meanwhile
+      const pageFiles = shown.filter(f => f.file !== LIVE_NAME).map(f => f.file);
+      const all = document.getElementById('flall');
+      const onPage = pageFiles.filter(n => SEL.has(n)).length;
+      all.checked = pageFiles.length > 0 && onPage === pageFiles.length; all.indeterminate = onPage > 0 && !all.checked;
+      all.onclick = e => { e.stopPropagation(); const on = all.checked; for (const n of pageFiles) on ? SEL.add(n) : SEL.delete(n); fill(); };
+      body.querySelectorAll('td.ck').forEach(td => td.onclick = e => {
+        e.stopPropagation();
+        const box = td.querySelector('input'); if (!box) return;
+        const n = box.dataset.ck, on = e.target === box ? box.checked : !SEL.has(n);
+        if (e.shiftKey && SEL.last && pageFiles.includes(SEL.last)) {   // Shift-click: the whole range on this page
+          const [a, b] = [pageFiles.indexOf(SEL.last), pageFiles.indexOf(n)].sort((x, y) => x - y);
+          for (const m of pageFiles.slice(a, b + 1)) on ? SEL.add(m) : SEL.delete(m);
+        } else on ? SEL.add(n) : SEL.delete(n);
+        SEL.last = n; fill();
+      });
+      const savedMatch = match.filter(f => f.file !== LIVE_NAME);
+      const bar = document.getElementById('flsel');
+      bar.innerHTML = SEL.size ? `<b>${SEL.size}</b> selected${savedMatch.length > SEL.size ? `<button data-s="all">Select all ${savedMatch.length}${q.length ? ' matching' : ''}</button>` : ''}<button data-s="none">Clear</button><button data-s="del" class="danger">🗑 Delete ${SEL.size}</button>` : '';
+      bar.querySelectorAll('[data-s]').forEach(bt => bt.onclick = () => {
+        const k = bt.dataset.s;
+        if (k === 'all') { for (const f of savedMatch) SEL.add(f.file); fill(); }
+        else if (k === 'none') { SEL.clear(); fill(); }
+        else deleteFights([...SEL], ids);
+      });
+    }
     body.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { view = { page: 'fight', fight: tr.dataset.i, mode: 'dealt', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, listQ: view.listQ, listPage: view.listPage }; draw(); });
     fill.pages = pages;
   };
@@ -1562,6 +1687,12 @@ async function poll() {
     list = list.slice(0, 1);
     for (let i = fights.length - 1; i >= 0; i--) if (fights[i].file !== LIVE_NAME && fights[i].file !== list[0]?.name) { fights.splice(i, 1); changed = true; }
   }
+  const names = new Set(list.map(it => it.name));   // a fight deleted from the folder leaves the list too
+  for (let i = fights.length - 1; i >= 0; i--) {
+    const n = fights[i].file;
+    if (n !== LIVE_NAME && SERVER.seen.has(n) && !names.has(n)) { fights.splice(i, 1); SERVER.seen.delete(n); changed = true; }
+  }
+  if (changed && view.page === 'fight' && !fights.some(f => f.file === view.fight)) view = { page: 'list', listQ: view.listQ, listPage: view.listPage, noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners };
   for (const it of list) {
     if (SERVER.seen.get(it.name) === it.mtime) continue;
     try { load(it.name, await fetch('logs/' + encodeURIComponent(it.name), { cache: 'no-store' }).then(r => r.text())); SERVER.seen.set(it.name, it.mtime); changed = true; }
@@ -1609,6 +1740,21 @@ function redraw() {
 // The app answers https://krmeter.app/... itself and gets the setup buttons through postMessage.
 const HOSTED = !!(window.chrome && window.chrome.webview);
 let HOST = null, setupOpen = false, busy = false;
+// Deleting needs the meter app (it moves the file to the Recycle Bin); a browser or krinfo only reads files.
+const CAN_DELETE = () => HOSTED && SERVER.on && !OVERLAY;
+const SEL = new Set();   // fights ticked in the list (file names); SEL.last = the last one clicked, for Shift-click
+function deleteFights(files, ids) {
+  const list = files.map(n => fights.find(x => x.file === n)).filter(f => f && f.file !== LIVE_NAME);
+  if (!list.length || !CAN_DELETE()) return;
+  list.sort((a, b) => (ids?.get(b) ?? 0) - (ids?.get(a) ?? 0));
+  const line = f => `#${ids?.get(f) ?? '?'} ${f.boss?.name && !/^CREATURE_NAME_/.test(f.boss.name) ? f.boss.name : 'Unknown enemy'} · ${secs(f.dur)} · ${f.raw.date}`;
+  const SHOW = 10, more = list.length - SHOW;
+  const head = list.length === 1 ? 'Delete this fight?' : `Delete these ${list.length} fights?`;
+  const what = list.slice(0, SHOW).map(line).join('\n') + (more > 0 ? `\n... and ${more} more` : '');
+  if (!confirm(`${head}\n\n${what}\n\nThe files go to the Recycle Bin, so you can still get them back from there.`)) return;
+  for (const f of list) SEL.delete(f.file);
+  window.chrome.webview.postMessage('delete:' + list.map(f => f.file).join('\n'));   // a file name has no line breaks
+}
 function hostSend(cmd) { if (HOSTED) { busy = cmd !== 'state'; drawSetup(); window.chrome.webview.postMessage(cmd); } }
 function hostStatus() {
   if (!HOST) return ['bad', 'Checking…'];
@@ -1668,6 +1814,7 @@ if (HOSTED && !OVERLAY) {
     if (first && hostStatus()[0] !== 'ok') setupOpen = true;
     drawPill(); drawSetup();
     if (d.after === 'pick' || d.after === 'install') { SERVER.seen.clear(); fights.length = 0; poll(); }
+    if (d.after === 'delete') { if (d.error) alert(d.error); poll(); }
   });
   hostSend('state');
   setInterval(() => { if (!busy) window.chrome.webview.postMessage('state'); }, 5000);
