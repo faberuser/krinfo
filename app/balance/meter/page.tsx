@@ -18,6 +18,8 @@ export default async function MeterPage() {
 			<iframe
 				src={`${basePath}/meter-viewer/index.html?assets=${encodeURIComponent(assets)}`}
 				title="KR Meter log viewer"
+				// No allow-same-origin: the viewer runs in its own origin, away from the balance board's session.
+				sandbox="allow-scripts allow-modals"
 				className="w-full h-[calc(100svh-14rem)] min-h-[480px] rounded-lg border"
 			/>
 		</Shell>
