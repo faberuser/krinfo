@@ -60,14 +60,15 @@ export async function GET(request: NextRequest) {
 	if (code && state && state === request.cookies.get(STATE_COOKIE)?.value) {
 		try {
 			const store = balanceStore()
-			const { user, refused } = await discordUser(code, config, store.signInServer(), store.signInRole())
+			const role = store.signInRole()
+			const { user, refused } = await discordUser(code, config, store.signInServer(), role)
 			// Nothing is saved about people who are turned away here.
 			if (!refused || store.isOwner(user.id))
-				token = store.signIn({
-					id: user.id,
-					username: user.username,
-					name: user.global_name || user.username,
-				})
+				token = store.signIn(
+					{ id: user.id, username: user.username, name: user.global_name || user.username },
+					// Having the required role is enough to join. Without one set, an owner adds people.
+					Boolean(role) && !refused,
+				)
 			else failure = refused
 		} catch (error) {
 			console.error("Balance sign-in failed:", error)

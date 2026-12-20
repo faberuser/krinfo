@@ -4,7 +4,7 @@ import { Separator } from "@/components/ui/separator"
 const STEPS = [
 	[
 		"Propose",
-		"Write a change, or paste a Discord post with several. Each hero or boss is its own item, starts at revision 1 (r1) and moves ahead without waiting for the others.",
+		"Write a change, or paste a Discord post with several. Each hero, boss, artifact or bugfix is its own item, starts at revision 1 (r1) and moves ahead without waiting for the others.",
 	],
 	[
 		"Review",
@@ -20,9 +20,9 @@ const STEPS = [
 
 const ROLES = [
 	["Viewer", "can only read"],
-	["Editor", "proposes, comments and tests"],
-	["Approver", "also approves or asks for changes, but never on their own revisions"],
-	["Owner", "also marks servers, manages the team and can override approval, even on their own revisions"],
+	["Editor", "proposes, comments, tests, and adds data and tools"],
+	["Approver", "also approves or asks for changes, even on their own revisions"],
+	["Owner", "also marks servers, manages the team and can override approval"],
 ]
 
 export default function HowItWorks({ open = false }: { open?: boolean }) {

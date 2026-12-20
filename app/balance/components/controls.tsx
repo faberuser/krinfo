@@ -77,8 +77,8 @@ export function TargetControls({ target, user }: { target: TargetView; user: Bal
 	return (
 		<div className="space-y-3 empty:hidden">
 			{canReview(user, target) && <VoteButtons target={target} user={user} testing={false} />}
-			{target.stage === "review" && target.authorId === user.id && (
-				<p className="text-sm text-muted-foreground">You wrote this revision, so other people review it.</p>
+			{target.stage === "review" && target.authorId === user.id && user.role === "member" && (
+				<p className="text-sm text-muted-foreground">You wrote this revision. Approvers review it.</p>
 			)}
 			{target.stage === "review" && target.authorId !== user.id && user.role === "member" && (
 				<p className="text-sm text-muted-foreground">Only approvers can approve. You can leave a comment.</p>

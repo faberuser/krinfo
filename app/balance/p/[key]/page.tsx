@@ -2,9 +2,11 @@ import { notFound } from "next/navigation"
 import ActionForm from "@/app/balance/components/action-form"
 import ChangeText from "@/app/balance/components/change-text"
 import { ServerCorrections, TargetControls, refs } from "@/app/balance/components/controls"
+import CommentForm from "@/app/balance/components/comment-form"
 import CopyButton from "@/app/balance/components/copy-button"
 import { Portrait, Progress, Servers, StageBadge, Time } from "@/app/balance/components/display"
 import Difference from "@/app/balance/components/difference"
+import Gallery from "@/app/balance/components/gallery"
 import Disclosure from "@/app/balance/components/disclosure"
 import Shell from "@/app/balance/components/shell"
 import DataAbout from "@/app/balance/data/components/data-about"
@@ -13,7 +15,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
 import { Textarea } from "@/components/ui/textarea"
-import { commentAction, reviseAction } from "@/lib/balance/actions"
+import { reviseAction } from "@/lib/balance/actions"
 import { LIMITS } from "@/lib/balance/parse"
 import { balanceStore, requireMember } from "@/lib/balance/session"
 import { KIND_SUFFIX, canEdit, implementationText, nextStep } from "@/lib/balance/status"
@@ -194,24 +196,10 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 
 					<section className="space-y-4">
 						<h2 className="font-semibold">Comments and history</h2>
-						{canEdit(user) && (
-							<ActionForm action={commentAction} fields={{ key }} reset className="space-y-2">
-								<Textarea
-									name="text"
-									required
-									maxLength={LIMITS.comment}
-									rows={3}
-									placeholder="Write a comment"
-									aria-label="Comment"
-								/>
-								<Button size="sm" variant="outline">
-									Add comment
-								</Button>
-							</ActionForm>
-						)}
+						{canEdit(user) && <CommentForm target={key} />}
 						<ol className="space-y-3">
 							{store.events(key).map((event) => {
-								const written = WRITTEN.has(event.kind) && event.detail
+								const written = WRITTEN.has(event.kind) && (event.detail || event.images.length > 0)
 								const entry = (
 									<>
 										<p className={written ? "font-medium" : "text-muted-foreground"}>
@@ -220,8 +208,13 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 												<Time at={event.createdAt} />
 											</span>
 										</p>
-										{written && (
+										{written && event.detail && (
 											<p className="mt-1 break-words whitespace-pre-wrap">{event.detail}</p>
+										)}
+										{event.images.length > 0 && (
+											<div className="mt-3">
+												<Gallery images={event.images} />
+											</div>
 										)}
 									</>
 								)

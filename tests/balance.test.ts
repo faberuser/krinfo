@@ -4,9 +4,14 @@ import { lineDiff, type BotMessage } from "@/lib/balance/notices"
 import { parseProposals, targetKey, type KnownNames } from "@/lib/balance/parse"
 import { diffRevisions } from "@/lib/balance/revision-diff"
 import { returnPath, withReturn } from "@/lib/balance/return-path"
+import { searchTargets } from "@/lib/balance/status"
 import { BalanceStore } from "@/lib/balance/store"
 
-const known: KnownNames = { hero: ["Theo", "Jane", "Isolet", "Apocalypsion"], boss: ["Lakreil", "Apocalypsion"] }
+const known: KnownNames = {
+	hero: ["Theo", "Jane", "Isolet", "Apocalypsion"],
+	boss: ["Lakreil", "Apocalypsion"],
+	artifact: ["Abyssal Crown"],
+}
 
 describe("parseProposals", () => {
 	test("reads name and code block pairs", () => {
@@ -29,6 +34,21 @@ describe("parseProposals", () => {
 			["Jane", "S4: 100"],
 		])
 		expect(ignored).toEqual(["Round 3"])
+	})
+
+	test("knows artifacts and bugfixes", () => {
+		const text =
+			"abyssal crown\n```a```\nBugfix: Theo S2 (awakened)\n```b```\n**[Bug fix] Login**\n```c```\nBugfixes\n```d```"
+		expect(parseProposals(text, known).entries.map(({ kind, name }) => [kind, name])).toEqual([
+			["artifact", "Abyssal Crown"],
+			["bugfix", "Theo S2 (awakened)"],
+			["bugfix", "Login"],
+			["other", "Bugfixes"],
+		])
+		// Without code blocks, a line about a bugfix belongs to the hero above it.
+		expect(parseProposals("Theo\nBugfix: S2 hits twice", known).entries).toHaveLength(1)
+		expect(targetKey("artifact", "Solenis' Engraving")).toBe("artifact-solenis-engraving")
+		expect(targetKey("bugfix", "Login")).toBe("bugfix-login")
 	})
 
 	test("tells a hero from the boss of the same name", () => {
@@ -148,6 +168,22 @@ describe("BalanceStore", () => {
 		expect(store.people("1").requests.map((user) => user.id)).toEqual(["5"])
 	})
 
+	test("people with the required Discord role join as editors", () => {
+		const join = (id: string) => {
+			const user = store.sessionUser(store.signIn({ id, username: id, name: id }, true))!
+			return [user.role, user.declined]
+		}
+		expect(join("6")).toEqual(["member", false])
+		// Someone already waiting joins too.
+		expect(join("5")).toEqual(["member", false])
+		// Roles given by an owner stay as they are.
+		store.setRole("1", "5", "viewer")
+		expect([join("1")[0], join("2")[0], join("5")[0]]).toEqual(["owner", "approver", "viewer"])
+		// Declined and removed people stay out.
+		store.setRole("1", "6", null)
+		expect(join("6")).toEqual([null, true])
+	})
+
 	test("declined and removed people stop being requests until they are added", () => {
 		store.setRole("1", "5", null)
 		store.signIn({ id: "5", username: "stranger", name: "stranger" })
@@ -228,14 +264,13 @@ describe("BalanceStore", () => {
 		expect(store.sessionUser("made-up")).toBeNull()
 	})
 
-	test("two approvers approve, not members and not the author", () => {
+	test("two approvers approve, not members, and the author counts once", () => {
 		store.propose("2", [theo()])
 		expect(() => store.vote("4", r(1), "approve")).toThrow("permission")
-		expect(() => store.vote("2", r(1), "approve")).toThrow("someone else")
-		store.vote("3", r(1), "approve")
-		store.vote("3", r(1), "approve")
+		store.vote("2", r(1), "approve")
+		store.vote("2", r(1), "approve")
 		expect(store.target("theo")?.stage).toBe("review")
-		store.vote("1", r(1), "approve")
+		store.vote("3", r(1), "approve")
 		expect(store.target("theo")?.stage).toBe("approved")
 	})
 
@@ -284,6 +319,23 @@ describe("BalanceStore", () => {
 		store.deploy("1", r(1), "test")
 		store.revise("4", r(1)[0], "S2: 38%", "")
 		expect(store.target("theo")).toMatchObject({ number: 2, stage: "review", overriddenBy: null })
+	})
+
+	test("search finds names first, then texts, notes, types and authors", () => {
+		const change = (kind: "hero" | "bugfix", name: string, body: string, note = "") =>
+			({ kind, name, body, note, expected: 0 }) as const
+		store.propose("4", [
+			change("hero", "Jane", "S4: with Theo"),
+			change("hero", "Theo", "S2: 30%", "PvP"),
+			change("bugfix", "Login", "Crash"),
+		])
+		const find = (q: string) => searchTargets(store.targets(), q).map(({ name }) => name)
+		expect(find("THEO")).toEqual(["Theo", "Jane"])
+		expect(find("theo pvp")).toEqual(["Theo"])
+		expect(find("bugfix")).toEqual(["Login"])
+		expect(find("cat")).toHaveLength(3)
+		expect(find(" ")).toHaveLength(3)
+		expect(find("nobody")).toEqual([])
 	})
 
 	test("servers keep their own revision and undo restores the previous one", () => {
@@ -420,7 +472,7 @@ describe("BalanceStore", () => {
 			store.propose("2", [theo()])
 			expect(text(press("5", "approve:theo:1"))).toContain("not on the balance team")
 			expect(text(press("4", "approve:theo:1"))).toContain("permission")
-			expect(text(press("2", "approve:theo:1"))).toContain("someone else")
+			expect(text(press("2", "approve:theo:1"))).toContain("Needs 1 more approval")
 			store.revise("2", r(1)[0], "S2: 35%", "")
 			expect(text(press("3", "approve:theo:1"))).toContain("now at r2")
 			expect(text(press("3", "nonsense"))).toContain("no longer works")

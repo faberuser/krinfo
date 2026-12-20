@@ -6,12 +6,14 @@ import { Portrait, STAGE_DOTS, Servers, StageBadge } from "@/app/balance/compone
 import HowItWorks from "@/app/balance/components/how-it-works"
 import Nothing from "@/app/balance/components/nothing"
 import PickList from "@/app/balance/components/pick-list"
+import SearchForm from "@/app/balance/components/search-form"
 import Shell from "@/app/balance/components/shell"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { TARGET_KINDS, type TargetKind } from "@/lib/balance/parse"
+import { TARGET_KINDS } from "@/lib/balance/parse"
 import { balanceStore, requireMember } from "@/lib/balance/session"
 import {
+	KIND_LABELS,
 	KIND_SUFFIX,
 	approvedBy,
 	canEdit,
@@ -19,6 +21,7 @@ import {
 	needsRewrite,
 	needsTesting,
 	nextStep,
+	searchTargets,
 } from "@/lib/balance/status"
 import { PIPELINE, STAGE_LABELS, type BalanceUser, type Stage, type TargetView } from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
@@ -115,26 +118,26 @@ function TargetCard({ target, required, user }: { target: TargetView; required: 
 	)
 }
 
-const KIND_LABELS: Record<TargetKind, string> = { hero: "Heroes", boss: "Bosses", other: "Other" }
-
 /** The address of the board with these filters. */
-function boardPath(show: string | null, kind: string | null): string {
-	const query = new URLSearchParams({ ...(show && { show }), ...(kind && { kind }) }).toString()
+function boardPath(show: string | null, kind: string | null, q: string): string {
+	const query = new URLSearchParams({ ...(show && { show }), ...(kind && { kind }), ...(q && { q }) }).toString()
 	return query ? `/balance?${query}` : "/balance"
 }
 
 interface BoardPageProps {
-	searchParams: Promise<{ show?: string | string[]; kind?: string | string[] }>
+	searchParams: Promise<{ show?: string | string[]; kind?: string | string[]; q?: string | string[] }>
 }
 
 export default async function BoardPage({ searchParams }: BoardPageProps) {
-	const { show, kind: askedKind } = await searchParams
+	const { show, kind: askedKind, q: askedText } = await searchParams
+	const q = typeof askedText === "string" ? askedText.trim().slice(0, 200) : ""
 	const kind = TARGET_KINDS.find((each) => each === askedKind) ?? null
-	const user = await requireMember(boardPath(typeof show === "string" ? show : null, kind))
+	const user = await requireMember(boardPath(typeof show === "string" ? show : null, kind, q))
 	const store = balanceStore()
 	const required = store.requiredApprovals()
 	const everything = store.targets()
-	const targets = everything.filter((target) => !kind || target.kind === kind)
+	const matching = searchTargets(everything, q)
+	const targets = matching.filter((target) => !kind || target.kind === kind)
 	const requests = user.role === "owner" ? store.people(user.id).requests.length : 0
 
 	const personal: Record<string, { label: string; test: (target: TargetView) => boolean }> = {
@@ -151,13 +154,14 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 		filter && personal[filter]
 			? [{ id: filter, label: personal[filter].label, items: targets.filter(personal[filter].test) }]
 			: (Object.keys(STAGE_LABELS) as Stage[])
-					.filter((stage) => (filter ? stage === filter : stage !== "closed"))
+					.filter((stage) => (filter ? stage === filter : q || stage !== "closed"))
 					.map((stage) => ({
 						id: stage as string,
 						label: STAGE_LABELS[stage],
 						items: targets.filter((target) => target.stage === stage),
 					}))
 					.filter((group) => filter || group.items.length)
+	const nothing = q ? `No changes here match “${q}”.` : "Nothing here right now."
 	const todo = tasks(user, everything, requests)
 	const closed = targets.filter((target) => target.stage === "closed").length
 
@@ -219,16 +223,29 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 				</CardContent>
 			</Card>
 
+			<div className="flex flex-wrap items-center gap-2">
+				<SearchForm
+					q={q}
+					placeholder="Search heroes, bosses, artifacts or text"
+					keep={{ show: filter, kind }}
+				/>
+				{q && (
+					<Button asChild variant="ghost">
+						<Link href={boardPath(filter, kind, "")}>Clear search</Link>
+					</Button>
+				)}
+			</div>
+
 			<nav aria-label="Filter the board" className="space-y-3">
 				<ul className="flex flex-wrap gap-1">
 					{[null, ...TARGET_KINDS].map((each) => {
-						const count = everything.filter((target) => !each || target.kind === each).length
+						const count = matching.filter((target) => !each || target.kind === each).length
 						if (!count && each !== kind) return null
 						return (
 							<li key={each ?? "all"}>
 								<Button asChild size="sm" variant={each === kind ? "secondary" : "ghost"}>
 									<Link
-										href={boardPath(filter, each)}
+										href={boardPath(filter, each, q)}
 										aria-current={each === kind ? "true" : undefined}
 									>
 										{each ? KIND_LABELS[each] : "All"}
@@ -251,7 +268,7 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 									)}
 								>
 									<Link
-										href={boardPath(active ? null : stage, kind)}
+										href={boardPath(active ? null : stage, kind, q)}
 										aria-current={active ? "true" : undefined}
 										className="block h-full rounded-xl p-3"
 									>
@@ -275,12 +292,12 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 				<div className="flex flex-wrap gap-2 empty:hidden">
 					{filter && (
 						<Button asChild size="sm" variant="outline">
-							<Link href={boardPath(null, kind)}>Show all stages</Link>
+							<Link href={boardPath(null, kind, q)}>Show all stages</Link>
 						</Button>
 					)}
-					{closed > 0 && filter !== "closed" && (
+					{closed > 0 && !q && filter !== "closed" && (
 						<Button asChild size="sm" variant="ghost">
-							<Link href={boardPath("closed", kind)}>Show {closed} closed</Link>
+							<Link href={boardPath("closed", kind, q)}>Show {closed} closed</Link>
 						</Button>
 					)}
 				</div>
@@ -309,12 +326,12 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 								}))}
 							/>
 						) : (
-							<Nothing text="Nothing here right now." />
+							<Nothing text={nothing} />
 						)}
 					</section>
 				)
 			})}
-			{!groups.length && <Nothing text="Nothing here right now." />}
+			{!groups.length && <Nothing text={nothing} />}
 			<HowItWorks />
 		</Shell>
 	)

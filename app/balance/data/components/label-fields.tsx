@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button"
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { DATA_LIMITS, cleanTag, type DataSubject } from "@/lib/balance/data"
-import { KIND_SUFFIX } from "@/lib/balance/status"
+import { TARGET_KINDS } from "@/lib/balance/parse"
+import { KIND_LABELS, KIND_SUFFIX } from "@/lib/balance/status"
 
 interface PickerProps {
 	label: string
@@ -99,8 +100,6 @@ function Picker({ label, hint, groups, chosen, onToggle, fresh, maxLength }: Pic
 	)
 }
 
-const HEADINGS = { hero: "Heroes", boss: "Bosses", other: "Other" }
-
 interface SubjectFieldProps {
 	/** Everything that can be linked. */
 	known: DataSubject[]
@@ -112,11 +111,11 @@ export function SubjectField({ known, value, onChange }: SubjectFieldProps) {
 	const label = ({ kind, name }: DataSubject) => `${name}${KIND_SUFFIX[kind]}`
 	return (
 		<Picker
-			label="Add hero or boss"
+			label="Add hero, boss or other"
 			hint="Search names"
 			maxLength={60}
-			groups={(["hero", "boss", "other"] as const).map((kind) => ({
-				heading: HEADINGS[kind],
+			groups={TARGET_KINDS.map((kind) => ({
+				heading: KIND_LABELS[kind],
 				options: known
 					.filter((subject) => subject.kind === kind)
 					.map((subject) => ({ key: subject.key, label: subject.name })),

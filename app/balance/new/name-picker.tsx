@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 interface NamePickerProps {
 	value: string
 	onChange: (name: string) => void
-	/** "hero" or "boss", for the texts. */
+	/** "hero", "boss" or "artifact", for the texts. */
 	noun: string
 	names: string[]
 }
@@ -20,6 +20,7 @@ interface NamePickerProps {
 export default function NamePicker({ value, onChange, noun, names }: NamePickerProps) {
 	const [open, setOpen] = useState(false)
 	const [search, setSearch] = useState("")
+	const withArticle = `${noun === "artifact" ? "an" : "a"} ${noun}`
 	const typed = search.trim().replace(/\s+/g, " ")
 	const unknown = typed && !names.some((name) => name.toLowerCase() === typed.toLowerCase())
 
@@ -40,7 +41,7 @@ export default function NamePicker({ value, onChange, noun, names }: NamePickerP
 					aria-label="Name"
 					className={cn("w-full justify-between font-normal", !value && "text-muted-foreground")}
 				>
-					<span className="truncate">{value || `Choose a ${noun}`}</span>
+					<span className="truncate">{value || `Choose ${withArticle}`}</span>
 					<ChevronsUpDown className="opacity-50" />
 				</Button>
 			</PopoverTrigger>
@@ -51,7 +52,7 @@ export default function NamePicker({ value, onChange, noun, names }: NamePickerP
 						onValueChange={setSearch}
 						maxLength={LIMITS.name}
 						placeholder="Search"
-						aria-label={`Search for a ${noun}`}
+						aria-label={`Search for ${withArticle}`}
 					/>
 					<CommandList>
 						<CommandGroup>

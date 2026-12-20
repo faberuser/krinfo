@@ -1,7 +1,38 @@
 import type { TargetKind } from "@/lib/balance/parse"
 import type { BalanceUser, TargetView, Verdict } from "@/lib/balance/types"
 
-export const KIND_SUFFIX: Record<TargetKind, string> = { hero: "", boss: " (boss)", other: " (other)" }
+export const KIND_SUFFIX: Record<TargetKind, string> = {
+	hero: "",
+	boss: " (boss)",
+	artifact: " (artifact)",
+	bugfix: " (bugfix)",
+	other: " (other)",
+}
+
+export const KIND_LABELS: Record<TargetKind, string> = {
+	hero: "Heroes",
+	boss: "Bosses",
+	artifact: "Artifacts",
+	bugfix: "Bugfixes",
+	other: "Other",
+}
+
+/**
+ * Changes that contain every searched word in their name, type, text, note or author. Those with a
+ * match in the name come first, since texts often mention other heroes.
+ */
+export function searchTargets(targets: TargetView[], q: string): TargetView[] {
+	const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+	if (!words.length) return targets
+	const has = (text: string) => words.every((word) => text.toLowerCase().includes(word))
+	const named = targets.filter((target) => has(target.name))
+	const others = targets.filter(
+		(target) =>
+			!named.includes(target) &&
+			has([target.name, target.kind, target.body, target.note, target.authorName].join("\n")),
+	)
+	return [...named, ...others]
+}
 
 /** Votes to show. Once a revision is approved, its approvers stay listed even if they leave the role. */
 export function voters(target: TargetView, verdict: Verdict): string[] {
@@ -49,16 +80,16 @@ export function nextStep(target: TargetView, required: number): string {
 /** Everyone on the team except viewers. */
 export const canEdit = (user: BalanceUser) => user.role !== null && user.role !== "viewer"
 
+/** Approvers and owners, also for what they wrote themselves. */
 export function canReview(user: BalanceUser, target: TargetView) {
 	return (
 		(user.role === "owner" || user.role === "approver") &&
-		target.authorId !== user.id &&
 		!target.overriddenBy &&
 		(target.stage === "review" || target.stage === "approved")
 	)
 }
 
-/** Waiting for this person: in review, not written by them, and not voted on yet. */
+/** Waiting for this person: in review, and not voted on by them yet. */
 export function needsReview(user: BalanceUser, target: TargetView) {
 	return target.stage === "review" && canReview(user, target) && !target.votes.some((vote) => vote.userId === user.id)
 }

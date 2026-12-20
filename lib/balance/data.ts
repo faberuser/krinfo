@@ -7,6 +7,7 @@ export const DATA_LIMITS = {
 	tags: 20,
 	subjects: 20,
 	images: 30,
+	commentImages: 10,
 	folder: 60,
 	imageBytes: 10 * 1024 * 1024,
 }
@@ -17,7 +18,7 @@ export interface DataFolder {
 	name: string
 }
 
-/** A hero, boss or other item an entry is about. The key is the same as its proposal's. */
+/** A hero, boss, artifact or other item an entry is about. The key is the same as its proposal's. */
 export interface DataSubject {
 	key: string
 	kind: TargetKind

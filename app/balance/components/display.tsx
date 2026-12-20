@@ -1,5 +1,6 @@
 import { Check } from "lucide-react"
 import Image from "next/image"
+import LetterIcon from "@/app/balance/components/letter-icon"
 import { Badge } from "@/components/ui/badge"
 import { portrait } from "@/lib/balance/names"
 import type { TargetKind } from "@/lib/balance/parse"
@@ -38,8 +39,8 @@ export function StageBadge({ stage }: { stage: Stage }) {
 
 export function Portrait({ kind, name, size = 40 }: { kind: TargetKind; name: string; size?: number }) {
 	const src = portrait(kind, name)
+	if (!src) return <LetterIcon name={name} size={size} />
 	const style = { width: size, height: size }
-	if (!src) return <span aria-hidden="true" className="shrink-0 rounded-md bg-muted" style={style} />
 	return (
 		<Image src={src} alt="" width={size} height={size} className="shrink-0 rounded-md object-cover" style={style} />
 	)

@@ -191,14 +191,20 @@ BALANCE_OWNER_IDS=
 list of Discord user IDs. Everything else is set by owners on the **Members** page and applies without a restart:
 
 - **Who can sign in**: the ID of the Discord server whose members may sign in, and optionally the ID of a role they need there.
-  Until a server is set, only owners can sign in.
-- **Access requests**: new people appear here after signing in. Add them as one of these, or decline them:
+  Until a server is set, only owners can sign in. With a role set, everyone who has it joins as an editor when they sign in. People
+  an owner declined or removed stay out, and people with another role keep it.
+- **Access requests**: when no role is set, new people appear here after signing in. Add them as one of these, or decline them:
   - **Viewer**: can only read.
-  - **Editor**: can also propose, comment and test.
-  - **Approver**: can also approve.
+  - **Editor**: can also propose, comment, test, and add data and tools.
+  - **Approver**: can also approve, including their own changes.
 - **Team**: change what someone may do, or remove them.
 - **Approvals needed**: how many approvals a change needs.
 - **Discord posts**: the channel where epis-bot posts, and who it may ping (below).
+
+A change is about a hero, boss or artifact, a bugfix, or something else. In a pasted post, start a name with `Bugfix:` to make it a
+bugfix. Comments can have images.
+
+Search the board by name, text or author, and combine that with the type and stage filters. A search also finds closed changes.
 
 On the board, tick several changes to approve them, copy them to implement, say they work in test or mark them on a server in one
 go. Each change moves on its own, so the others can wait.
@@ -209,7 +215,7 @@ afterwards.
 ### Data
 
 The **Data** tab keeps the test results, screenshots and notes behind the changes. An entry has a title, text, images, tags and the
-heroes or bosses it's about; it also shows on their proposals. Paste or drop images into the form (PNG, JPEG, WebP, GIF or AVIF, up
+heroes, bosses or other items it's about; it also shows on their proposals. Paste or drop images into the form (PNG, JPEG, WebP, GIF or AVIF, up
 to 10 MB each).
 
 - Folders can contain folders. Opening one shows everything inside it, and only an empty one can be deleted.
@@ -217,6 +223,14 @@ to 10 MB each).
 - Tick several entries to move, tag or delete them in one go.
 - Viewers can only look. Deleted entries go to the trash, where editors can restore them and approvers or owners can delete them for
   good.
+
+### Tools
+
+The **Tools** tab is for posts with files for testing, such as scripts or builds. Everyone on the team can download them, and
+editors can post their own. Only a post's author, approvers and owners can change or delete it, and deleting is final.
+
+Files can be of any type, up to 95 MB each, because Cloudflare's free plan stops uploads over 100 MB. A reverse proxy in front of
+the site may have a lower limit of its own. Files aren't scanned for viruses.
 
 ### Discord posts
 
@@ -235,8 +249,8 @@ date for 30 days. New changes to review ping the approvers but not the owners, w
 Data is kept in `data/balance.sqlite3` (the `balance-data` volume in Docker; `BALANCE_DB_PATH` overrides the path). A copy is made
 in `data/backups` before each day's first change, and the last 14 are kept. They are on the same disk, so also copy them elsewhere.
 
-Images of the Data tab are files in `data/images`. The daily copies **don't include them**, so copy that folder too. Images that no
-entry uses any more are deleted after a day.
+Uploads are in `data/images` (Data tab and comments) and `data/files` (Tools tab). The daily copies **don't include them**, so copy
+those folders too. Uploads that nothing uses any more are deleted after a day.
 
 Run its tests with `bun run test:balance`.
 
