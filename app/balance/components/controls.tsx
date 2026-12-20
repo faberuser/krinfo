@@ -27,7 +27,7 @@ function VoteButtons({ target, user, testing }: { target: TargetView; user: Bala
 		: { verdict: "approve" as const, label: "Approve", said: "You approved this." }
 	const bad = testing
 		? { verdict: "fail" as const, label: "Found a problem", said: "You reported a problem." }
-		: { verdict: "changes" as const, label: "Request changes", said: "You asked for changes." }
+		: { verdict: "changes" as const, label: "Block until changed", said: "You blocked this until it's changed." }
 	return (
 		<div className="space-y-2">
 			{(mine(good.verdict) || mine(bad.verdict)) && (
@@ -54,7 +54,7 @@ function VoteButtons({ target, user, testing }: { target: TargetView; user: Bala
 								: `What should change in ${target.name} r${target.number}?`,
 							description: testing
 								? "Everyone on the team can read this. The change then needs a new revision."
-								: "The author can read this and write a new revision. This one can't go ahead until you approve it.",
+								: "This blocks the revision until a new one is written or you approve it. The author is told why. To only say something, leave a comment instead.",
 							confirm: bad.label,
 							reason: testing ? "What happened in the test?" : "What should be different?",
 						}}
@@ -81,7 +81,9 @@ export function TargetControls({ target, user }: { target: TargetView; user: Bal
 				<p className="text-sm text-muted-foreground">You wrote this revision. Approvers review it.</p>
 			)}
 			{target.stage === "review" && target.authorId !== user.id && user.role === "member" && (
-				<p className="text-sm text-muted-foreground">Only approvers can approve. You can leave a comment.</p>
+				<p className="text-sm text-muted-foreground">
+					Only approvers can approve. You can leave a comment, or edit the text to propose a new revision.
+				</p>
 			)}
 			{target.environments.test === target.number && target.stage !== "live" && (
 				<VoteButtons target={target} user={user} testing />

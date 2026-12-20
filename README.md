@@ -239,7 +239,7 @@ the site may have a lower limit of its own. Files aren't scanned for viruses.
 ### Discord posts
 
 [epis-bot](https://github.com/faberuser/epis-bot) can post new changes, change requests, approvals and server updates in a
-channel, with buttons to vote. Votes follow the same rules as on the website. To connect it:
+channel, with buttons to vote, comment and edit. Votes follow the same rules as on the website. To connect it:
 
 1. Make a key with `openssl rand -hex 32`. Set it as `BALANCE_BOT_KEY` for this site **and** the bot, and set the bot's
    `BALANCE_URL` to this site's address. Whoever has the key can act as anyone on the team, so keep it secret.
@@ -250,6 +250,11 @@ channel, with buttons to vote. Votes follow the same rules as on the website. To
 The bot posts about 10 to 25 seconds after the last change, so that several changes become one post, and keeps its posts up to
 date for 30 days. New changes to review ping the approvers but not the owners, who are pinged once a change is approved. The same goes for the release: approvers are pinged when a change works in test, owners
 when its release is approved.
+
+The bot can also mark approved changes as in test, when its `GITHUB_DEPLOY_BRANCH` is `testing`. After a successful deployment it
+sends the pull requests that went with it. A change counts as deployed when one of them names its revision, such as `theo-r3`, or
+has a commit that starts with its name, such as `feat: theo s2 30%`, written after that revision. Nothing is marked when a
+deployment fails; the next successful one includes it. Owners can undo a wrong mark under **Correct a mistake**.
 
 Data is kept in `data/balance.sqlite3` (the `balance-data` volume in Docker; `BALANCE_DB_PATH` overrides the path). A copy is made
 in `data/backups` before each day's first change, and the last 14 are kept. They are on the same disk, so also copy them elsewhere.

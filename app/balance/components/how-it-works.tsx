@@ -8,7 +8,7 @@ const STEPS = [
 	],
 	[
 		"Review",
-		"Approvers approve it or ask for changes. An edit makes a new revision (r2, r3), which needs approval again.",
+		"Approvers approve it, or block it until it's changed. Comments never block anything. An edit makes a new revision (r2, r3), which needs approval again.",
 	],
 	["Implement", "With enough approvals, an owner builds it into the game and marks it as on the test server."],
 	[
@@ -22,7 +22,7 @@ const STEPS = [
 const ROLES = [
 	["Viewer", "can only read"],
 	["Editor", "proposes, comments, tests, and adds data and tools"],
-	["Approver", "also approves or asks for changes, even on their own revisions"],
+	["Approver", "also approves or blocks changes, even on their own revisions"],
 	["Owner", "also marks servers, manages the team and can override approval"],
 ]
 

@@ -3,6 +3,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import Database from "libsql"
+import type { DeployedPull } from "@/lib/balance/deployed"
 import { handleBot, type BotPost } from "@/lib/balance/bot"
 import { lineDiff, type BotMessage } from "@/lib/balance/notices"
 import { parseProposals, targetKey, type KnownNames } from "@/lib/balance/parse"
@@ -557,6 +558,47 @@ describe("BalanceStore", () => {
 			expect(handleBot(store, "https://x.test", { type: "board", userId: "5" })).toEqual({ message: null })
 		})
 
+		test("forms open only for those who may use them, and comments don't block", () => {
+			store.setRole("1", "5", "viewer")
+			store.propose("4", [theo()])
+			const ask = (userId: string, id: string) =>
+				JSON.stringify(handleBot(store, "https://x.test", { type: "ask", userId, id }))
+			expect(ask("2", "changes:theo:1")).toContain("What has to change")
+			expect(ask("4", "changes:theo:1")).toContain("Only approvers can block")
+			expect(ask("4", "comment:theo:1")).toContain("doesn't block")
+			expect(ask("5", "comment:theo:1")).toContain("Viewers can only read")
+			const [post] = deliver()
+			expect(post.message.rows.map((row) => (Array.isArray(row) ? row.map(({ label }) => label) : []))).toEqual([
+				["Approve", "Block until changed"],
+				["Comment", "Edit", "What needs me?", "Open on the website"],
+			])
+			expect(text(press("4", "comment:theo:1", { reason: "2 slots are enough" }))).toContain("was saved")
+			expect(store.events("theo")[0]).toMatchObject({
+				kind: "comment",
+				name: "cat",
+				detail: "2 slots are enough",
+			})
+			expect(store.target("theo")).toMatchObject({ stage: "review", votes: [] })
+			// Editing starts from the current text and makes the next revision.
+			expect(handleBot(store, "https://x.test", { type: "ask", userId: "4", id: "edit:theo:1" })).toMatchObject({
+				form: { title: "Edit as revision 2", value: "S2: 40% -> 30%" },
+			})
+			expect(ask("5", "edit:theo:1")).toContain("Viewers can only read")
+			expect(text(press("5", "edit:theo:1", { reason: "S2: 1" }))).toContain("only read")
+			expect(text(press("4", "edit:theo:1", { reason: "S2: 35%" }))).toContain("Theo r2")
+			expect(store.target("theo")).toMatchObject({ number: 2, body: "S2: 35%", authorId: "4", stage: "review" })
+			expect(ask("2", "edit:theo:1")).toContain("now at r2")
+			const late = "x".repeat(4000)
+			expect(press("2", "edit:theo:1", { reason: late }).embed?.description).toContain(late)
+			expect(text(deliver().at(-1)!.message)).not.toContain("edit:theo:1")
+			store.revise("4", r(2)[0], "y".repeat(4001), "")
+			expect(ask("4", "edit:theo:3")).toContain("too long")
+			// A refused form gives the text back.
+			const refused = text(press("4", "changes:theo:3", { reason: "2 slots are enough" }))
+			expect(refused).toContain("permission")
+			expect(refused).toContain("2 slots are enough")
+		})
+
 		test("approve all covers only the revisions in that post", () => {
 			store.propose("4", [theo(), hero("Jane"), hero("Cleo")])
 			const [post] = deliver()
@@ -606,6 +648,66 @@ describe("BalanceStore", () => {
 			const ready = deliver()[0].message
 			expect(ready.embed?.title).toBe("Ready for staging: Theo r1")
 			expect(ready.pings).toEqual(["1"])
+		})
+
+		const send = (pulls: DeployedPull[]) =>
+			(handleBot(store, "https://x.test", { type: "deployed", pulls }) as { marked: { key: string }[] }).marked
+				.map(({ key }) => key)
+				.sort()
+
+		test("commits that start with an item's name mark it too", () => {
+			const names = ["Cleo", "Hanus", "Fantastic Hybrid Animals", "Maya", "Mitra", "Jane", "Theo", "Theo's Sword"]
+			const items = names.map((name) => ({ kind: "other" as const, name, note: "", body: "S2: 1", expected: 0 }))
+			store.propose("4", items)
+			store.override(
+				"1",
+				names.filter((name) => name !== "Jane").map((name) => ({ key: targetKey("other", name), number: 1 })),
+			)
+			const now = new Date(Date.now() + 1000).toISOString()
+			const commits = [
+				"feat: cleo s3l back to 40% dmg",
+				"feat: fantastic hybrid animals lasts 210 sec",
+				"fix(skill): hanus t5d raises s2 dmg",
+				"feat: technomagic gear boosts mitra",
+				"docs: mitra notes",
+				"feat: jane s1 isn't approved",
+				"feat: theo's sword 5 charges",
+			].map((message) => ({ message, date: now }))
+			// Written before the revision, like an earlier revision's commit.
+			commits.push({ message: "feat: maya s2", date: "2026-01-01T00:00:00Z" })
+			expect(send([{ number: 90, text: "", commits }])).toEqual(
+				["Cleo", "Fantastic Hybrid Animals", "Hanus", "Theo's Sword"].map((name) => targetKey("other", name)),
+			)
+		})
+
+		test("a deployment marks the approved changes its pull requests name", () => {
+			const change = (kind: "hero" | "boss" | "other", name: string) =>
+				({ kind, name, note: "", body: "S2: 1", expected: 0 }) as const
+			store.propose("4", [
+				theo(),
+				change("boss", "Theo"),
+				change("other", "Nail Ornament"),
+				change("hero", "Jane"),
+			])
+			store.override("1", [...r(1), { key: "boss-theo", number: 1 }, { key: "other-nail-ornament", number: 1 }])
+			deliver()
+			const deployed = (...pulls: Pick<DeployedPull, "number" | "text">[]) =>
+				send(pulls.map((pull) => ({ ...pull, commits: [] })))
+			// Other revisions, longer names and unapproved changes don't count.
+			expect(deployed({ number: 1, text: "theo-r11, theo-r2, xtheo-r1, boss-theo, jane-r1, Theo" })).toEqual([])
+			expect(
+				deployed(
+					{ number: 88, text: "- **Nail (other-nail-ornament-r1):** 210 sec" },
+					{ number: 89, text: "Proposal: Theo-r1" },
+				).sort(),
+			).toEqual(["other-nail-ornament", "theo"])
+			expect(store.target("theo")).toMatchObject({ stage: "test", environments: { test: 1, staging: null } })
+			expect(store.events("theo")[0]).toMatchObject({ kind: "auto-deployed", detail: "89" })
+			const { message } = deliver()[0]
+			expect(message.embed?.title).toBe("On the test server: 2 changes")
+			// Also the owner, who didn't do this by hand.
+			expect(message.pings.sort()).toEqual(["1", "2", "3", "4"])
+			expect(deployed({ number: 89, text: "theo-r1" })).toEqual([])
 		})
 
 		test("posts fit Discord's limits", () => {

@@ -38,6 +38,7 @@ function describe({ kind, name, revision, detail }: EventView): string {
 		"fail": `${name} found a problem with r${revision} in test`,
 		"closed": `${name} closed r${revision}`,
 		"deployed": `${name} marked r${revision} on ${server}`,
+		"auto-deployed": `r${revision} was marked on test, because pull request #${detail} was deployed`,
 		"undeployed": `${name} undid the mark that r${revision} is on ${server}`,
 		"comment": `${name} commented on r${revision}`,
 	}
@@ -142,8 +143,10 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 										<h2 className="font-semibold">Implementing this?</h2>
 										<CopyButton text={implementationText([target])}>Copy the changes</CopyButton>
 										<p className="text-muted-foreground">
-											Add this line to the commit:{" "}
-											<code className="break-all text-foreground">{line}</code>
+											Start the commit with &quot;{target.name.toLowerCase()}&quot;, or put this
+											line in the pull request:{" "}
+											<code className="break-all text-foreground">{line}</code>. The Discord bot
+											then marks it as in test once it&apos;s deployed there.
 										</p>
 									</section>
 								</>

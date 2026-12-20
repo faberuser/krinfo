@@ -66,6 +66,15 @@ const MAX_OPTIONS = 25
 
 export const MINE: BotButton = { label: "What needs me?", id: "mine", style: "secondary" }
 
+/** Their own row, since Discord fits five buttons in one. */
+const voteRows = (votes: BotButton[], others: BotButton[]) => (votes.length ? [votes, others] : [others])
+
+/** For everyone who can edit. An older revision can't be edited any more. */
+const writeButtons = ({ key, number }: RevisionRef, newest = true): BotButton[] => [
+	{ label: "Comment", id: `comment:${key}:${number}`, style: "secondary" },
+	...(newest ? [{ label: "Edit", id: `edit:${key}:${number}`, style: "secondary" } as const] : []),
+]
+
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 
 /** Names and reasons are shown as typed, not as Discord formatting. */
@@ -208,7 +217,7 @@ export class NoticeWriter {
 		if (target.stage === "review")
 			return [
 				{ label: "Approve", id: `approve:${ref}`, style: "success" },
-				{ label: "Request changes", id: `changes:${ref}`, style: "danger" },
+				{ label: "Block until changed", id: `changes:${ref}`, style: "danger" },
 			]
 		if (target.stage === "test")
 			return [
@@ -268,7 +277,7 @@ export class NoticeWriter {
 				notice.kind === "changes" || notice.kind === "fail"
 					? reason.trim()
 					: notice.kind === "approved"
-						? `${this.text(single, number)}\nLine for the commit: \`Proposal: ${single.key}-r${number}\``
+						? `${this.text(single, number)}\nLine for the pull request: \`Proposal: ${single.key}-r${number}\``
 						: notice.kind === "review" || notice.kind === "test" || notice.kind === "tested"
 							? this.text(single, number)
 							: ""
@@ -280,7 +289,11 @@ export class NoticeWriter {
 				description: [body, status].filter(Boolean).join("\n"),
 				color: stage ? COLORS[stage] : RED,
 			}
-			message.rows = [[...(votable ? this.voteButtons(single) : []), MINE, this.open(this.url(single))]]
+			message.rows = voteRows(votable ? this.voteButtons(single) : [], [
+				...writeButtons(refs[0], single.number === number),
+				MINE,
+				this.open(this.url(single)),
+			])
 			return message
 		}
 
@@ -340,7 +353,7 @@ export class NoticeWriter {
 				description: `${older}${this.text(target, target.number)}\n**Now:** ${plain(clip(this.status(target, target.number), 500))}${own}`,
 				color: COLORS[target.stage],
 			},
-			rows: [[...votes, MINE, this.open(this.url(target))]],
+			rows: voteRows(votes, [...(canEdit(user) ? writeButtons(target) : []), MINE, this.open(this.url(target))]),
 		}
 	}
 
@@ -409,6 +422,22 @@ export class NoticeWriter {
 		}
 	}
 
+	commented(key: string): BotMessage {
+		const target = this.targets.get(key)!
+		return reply(`Your comment on **${plain(this.label(target))}** was saved. Comments don't block anything.`, [
+			MINE,
+			this.open(this.url(target)),
+		])
+	}
+
+	revised(key: string): BotMessage {
+		const target = this.targets.get(key)!
+		return reply(`**${plain(this.label(target))}** is saved. ${nextStep(target, this.required)}`, [
+			MINE,
+			this.open(this.url(target)),
+		])
+	}
+
 	/** After a vote: what it led to. */
 	voted(user: BalanceUser, verdict: string, refs: RevisionRef[]): BotMessage {
 		const said: Record<string, string> = {
@@ -447,6 +476,18 @@ export class NoticeWriter {
 function clipLines(text: string): string {
 	if (text.length <= 4000) return text
 	return `${text.slice(0, text.lastIndexOf("\n", 3950))}\n…and more on the website`
+}
+
+/** A refusal. What the person wrote comes back whole, so it isn't lost. */
+export function refusal(text: string, written = ""): BotMessage {
+	const message = reply(text, [MINE])
+	if (!written) return message
+	const safe = written.replace(/```/g, "`\u200b``")
+	return {
+		...message,
+		content: text,
+		embed: { title: "What you wrote", description: `\`\`\`\n${safe.slice(0, 4080)}\n\`\`\``, color: COLORS.closed },
+	}
 }
 
 /** A short answer. It goes in an embed, which has room for lists and never pings. */

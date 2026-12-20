@@ -3,6 +3,7 @@ import fs from "node:fs"
 import path from "node:path"
 import Database from "libsql"
 import { DataStore } from "@/lib/balance/data-store"
+import { deployedChanges, type DeployedPull } from "@/lib/balance/deployed"
 import { BalanceError, checkText } from "@/lib/balance/errors"
 import { LIMITS, TARGET_KINDS, targetKey, type ProposalEntry, type TargetKind } from "@/lib/balance/parse"
 import { canEdit, mayRelease, needsRelease, needsReview, voters } from "@/lib/balance/status"
@@ -462,7 +463,7 @@ export class BalanceStore {
 		const targets = new Map(this.targets().map((target) => [target.key, target]))
 		const groups = new Map<
 			string,
-			{ kind: NoticeKind; detail: string; actors: Set<string>; targets: Map<string, TargetView> }
+			{ kind: NoticeKind; detail: string; actor: string; actors: Set<string>; targets: Map<string, TargetView> }
 		>()
 		for (const event of events) {
 			const target = targets.get(event.target)!
@@ -473,6 +474,7 @@ export class BalanceStore {
 			// Skip what later events already overtook.
 			let kind: NoticeKind | undefined
 			let group = ""
+			const automatic = event.kind === "auto-deployed"
 			if (event.kind === "proposed" && newest && target.stage === "review") {
 				kind = "review"
 				group = event.user_id
@@ -497,13 +499,21 @@ export class BalanceStore {
 				kind = "ready"
 			else if (event.kind === "deployed" && newest && target.stage === event.detail) {
 				kind = target.stage as Environment
-			}
+			} else if (automatic && newest && target.stage === "test") kind = "test"
 			if (!kind) continue
 			const answer = kind === "changes" || kind === "fail"
 			const key = answer ? `${kind} ${event.target} ${event.user_id}` : `${kind} ${group}`
-			const entry = groups.get(key) ?? { kind, detail: "", actors: new Set(), targets: new Map() }
+			const entry = groups.get(key) ?? {
+				kind,
+				detail: "",
+				actor: event.user_id,
+				actors: new Set(),
+				targets: new Map(),
+			}
 			if (answer) entry.detail = event.detail
-			entry.actors.add(event.user_id)
+			entry.actor = event.user_id
+			// Nobody did an automatic step, so nobody already knows about it.
+			entry.actors.add(automatic ? "" : event.user_id)
 			entry.targets.set(target.key, target)
 			groups.set(key, entry)
 		}
@@ -511,7 +521,7 @@ export class BalanceStore {
 		const team = this.all<UserRow>("SELECT * FROM users WHERE pings = 1")
 			.map((row) => this.toUser(row))
 			.filter(canEdit)
-		for (const { kind, detail, actors, targets } of groups.values()) {
+		for (const { kind, detail, actor, actors, targets } of groups.values()) {
 			const list = [...targets.values()]
 			const wanted = (user: BalanceUser) => {
 				if (actors.size === 1 && actors.has(user.id)) return false
@@ -529,7 +539,7 @@ export class BalanceStore {
 			}
 			this.addNotice(
 				kind,
-				[...actors].at(-1)!,
+				actor,
 				list.map(({ key, number }) => ({ key, number })),
 				team.filter(wanted).map((user) => user.id),
 				detail,
@@ -955,6 +965,24 @@ export class BalanceStore {
 				)
 				this.event(target.key, target.number, actor.id, "deployed", environment)
 			}
+		})
+	}
+
+	/**
+	 * Mark what the bot saw deployed to the test server, for the owner. Only a newest, approved
+	 * revision that isn't there yet is marked.
+	 */
+	deployedToTest(pulls: DeployedPull[]): RevisionRef[] {
+		return this.write(() => {
+			const owner = [...this.owners].find((id) => this.get("SELECT id FROM users WHERE id = ?", id))
+			const marked: RevisionRef[] = []
+			if (!owner) return marked
+			for (const [{ key, number }, pull] of deployedChanges(this.targets(), pulls)) {
+				this.run("INSERT INTO deployments (target, number, environment) VALUES (?, ?, 'test')", key, number)
+				this.event(key, number, owner, "auto-deployed", String(pull))
+				marked.push({ key, number })
+			}
+			return marked
 		})
 	}
 
