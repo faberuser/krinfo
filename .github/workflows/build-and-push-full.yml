@@ -78,15 +78,18 @@ jobs:
           provenance: false
           sbom: false
 
-      - name: Update Portainer Stack
-        run: curl -X POST ${{ secrets.PORTAINER_WEBHOOK_URL }}
-
       # Replace the old cache directory with the new one so that stale blobs from
       # previous builds do not accumulate.
       - name: Move cache
         run: |
           rm -rf /var/tmp/.buildx-cache
           mv /var/tmp/.buildx-cache-new /var/tmp/.buildx-cache
+
+      # After the cache is saved, so a failed webhook does not cost the next build its cache.
+      - name: Update Portainer Stack
+        env:
+          PORTAINER_WEBHOOK_URL: ${{ secrets.PORTAINER_WEBHOOK_URL }}
+        run: curl --fail --silent --show-error --output /dev/null --max-time 120 --request POST "$PORTAINER_WEBHOOK_URL"
 
       # Keep the last good cache; drop what a failed or cancelled build exported.
       - name: Remove the partial layer cache

@@ -5,13 +5,16 @@ FROM alpine/git AS data-stage
 ARG NEXT_PUBLIC_ENABLE_MODELS_VOICES=false
 ARG ASSETS_CACHE_VERSION=1
 
-RUN \
+# wait for each clone by its pid: a bare `wait` succeeds even when a clone failed,
+# which would cache and publish an image without the files
+RUN set -e; \
   if [ "$NEXT_PUBLIC_ENABLE_MODELS_VOICES" = "true" ]; then \
     echo "Assets cache version: $ASSETS_CACHE_VERSION"; \
     echo "Cloning kingsraid-models and kingsraid-audio (NEXT_PUBLIC_ENABLE_MODELS_VOICES=true)..."; \
-    git clone --depth=1 https://gitea.k-clowd.top/faberuser/kingsraid-models.git /tmp/kingsraid-models & \
-    git clone --depth=1 https://gitea.k-clowd.top/faberuser/kingsraid-audio.git /tmp/kingsraid-audio & \
-    wait && \
+    git clone --depth=1 https://gitea.k-clowd.top/faberuser/kingsraid-models.git /tmp/kingsraid-models & models=$!; \
+    git clone --depth=1 https://gitea.k-clowd.top/faberuser/kingsraid-audio.git /tmp/kingsraid-audio & audio=$!; \
+    wait "$models"; \
+    wait "$audio"; \
     find /tmp/kingsraid-models /tmp/kingsraid-audio -type d -name .git -prune -exec rm -rf {} +; \
   else \
     echo "Skipping models and audio clones (NEXT_PUBLIC_ENABLE_MODELS_VOICES not set to true)"; \
@@ -77,8 +80,10 @@ COPY --from=prerelease /usr/src/app/package.json ./package.json
 COPY --from=prerelease /usr/src/app/next.config.ts ./next.config.ts
 
 COPY --from=git-stage /usr/src/app/public ./public
-COPY --from=data-stage /tmp/kingsraid-models ./public/kingsraid-models
-COPY --from=data-stage /tmp/kingsraid-audio ./public/kingsraid-audio
+# --link: these layers do not depend on the ones above, so an app change does not
+# compress and push the unchanged models and audio again
+COPY --link --from=data-stage /tmp/kingsraid-models ./public/kingsraid-models
+COPY --link --from=data-stage /tmp/kingsraid-audio ./public/kingsraid-audio
 
 # expose the port
 EXPOSE 3000
