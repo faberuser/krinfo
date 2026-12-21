@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test:balance": "bun test tests/balance.test.ts tests/balance-data.test.ts tests/balance-tools.test.ts",
+    "test:balance": "bun test tests/balance.test.ts tests/balance-data.test.ts tests/balance-tools.test.ts tests/balance-meter.test.ts",
     "test:stats": "bun test tests/stats.test.ts",
     "test:localization": "bun test tests/localization.test.ts tests/entity-identity.test.ts"
   },
