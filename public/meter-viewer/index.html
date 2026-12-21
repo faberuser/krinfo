@@ -192,6 +192,20 @@ button:disabled { opacity:.45; cursor:default; }
 .pick button.on { background:var(--accent, #c8603f); color:#fff; border-color:transparent; }
 .tlx { position:relative; height:18px; margin-right:44px; color:var(--dim); font-size:10px; }
 .tlx span { position:absolute; transform:translateX(-50%); top:3px; }
+.bw { position:relative; display:grid; grid-template-columns:240px 1fr; }
+.bw .bl { display:flex; align-items:center; gap:7px; min-width:0; padding:3px 10px 3px 0; border-top:1px solid var(--line); }
+.bw .bl .ico { width:22px; height:22px; flex:none; }
+.bw .bl div { min-width:0; } .bw .bl div > * { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bw .bl .muted { font-size:11px; }
+.bw .bt { position:relative; border-top:1px solid var(--line); cursor:crosshair; }
+.bw .bt i { position:absolute; border-radius:3px; min-width:3px; }
+.bw .bt i:hover { outline:1px solid #fff; }
+.bw .vg { position:absolute; top:0; bottom:0; border-left:1px dashed #24252c; pointer-events:none; }
+.bw .pin { position:absolute; top:0; bottom:0; border-left:1px solid #fff; pointer-events:none; z-index:2; }
+.bw .bx { position:relative; height:18px; color:var(--dim); font-size:11px; }
+.bw .bx span { position:absolute; transform:translateX(-50%); }
+.bw .bx span:first-child { transform:none; }
+.bwicons { display:flex; flex-wrap:wrap; gap:3px; } .bwicons .ico { width:22px; height:22px; }
 .tlleg { display:flex; flex-wrap:wrap; gap:4px 12px; margin-bottom:8px; }
 .tlleg span { display:inline-flex; align-items:center; gap:5px; cursor:pointer; user-select:none; }
 .tlleg span.off { opacity:.35; }
@@ -377,6 +391,7 @@ const SKILL_ALIAS = { 11142: 11141, 11143: 11141, 149: 144, 227: 220, 435: 434, 
 function aliasSkill(k) { return SKILL_ALIAS[k] ?? k; }
 // Names for merged buff/debuff sources only (some of these ids also deal damage under their own name).
 const SOURCE_NAMES = {
+  80009211: 'Artifact: Hero\'s Plaque of Appreciation',
   880170: 'Velkazar groggy: DMG taken +100%',
   // CC duration boosters (they debuff the enemy: its CC time goes up)
   7144: 'Passive: CC on bosses lasts +30%', 6624: 'Blue Wind\'s Song (S2): ally CC duration -50%', 1324: 'Enemy CC duration +30% (T3 perk)', 93001312: 'Soul weapon: enemy CC duration +30%',
@@ -1265,13 +1280,14 @@ function drawFight(f) {
   const b = f.boss;
   const bossLine = b ? `<span>Target <b>${esc(b.name || '?')}</b> · max HP <b>${fmt(b.maxHp)}</b> · damage taken <b>${fmt(f.taken[b.uid] || 0)}</b></span>` : '';
   $main.innerHTML = `<div class="meta"><span>Duration <b>${secs(f.dur)}</b></span><span>Dungeon <b>${esc(f.raw.chapter)}-${esc(f.raw.dungeon)}</b> difficulty <b>${esc(f.raw.difficulty)}</b></span>${bossLine}<span>${esc(f.raw.date)}</span>${f.raw.units.some(u => u.partnerOf) ? `<button id="mergeP" title="Partner summons like Seves: their own row, or counted for their owner">${view.mergePartners ? 'Partners in owner' : 'Partners on own row'}</button>` : ''}</div>
-    <div class="tabs">${[['dealt', 'Damage dealt'], ['support', 'Support'], ['amps', 'Boss amps'], ['cc', 'CC'], ['party', 'Party buffs'], ['self', 'Self buffs'], ['debuff', 'Debuffs'], ['taken', 'Damage taken'], ['enemy', 'Enemy damage']].map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${mode === 'amps' ? drawAmps(f) : mode === 'cc' ? drawCc(f) : mode === 'support' ? drawSupportTable(f) : buffMode ? buffTable(f, rows, mode, null, r => `${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span>`) : `<table><thead><tr><th>${mode === 'taken' ? 'Unit' : 'Hero'}</th><th title="Damage">DMG</th><th title="Damage per second">DPS</th><th title="Share of the total">D%</th>
+    <div class="tabs">${[['dealt', 'Damage dealt'], ['support', 'Support'], ['amps', 'Boss amps'], ['cc', 'CC'], ['party', 'Party buffs'], ['who', 'Who got buffs'], ['self', 'Self buffs'], ['debuff', 'Debuffs'], ['taken', 'Damage taken'], ['enemy', 'Enemy damage']].map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${mode === 'amps' ? drawAmps(f) : mode === 'cc' ? drawCc(f) : mode === 'who' ? drawWho(f) : mode === 'support' ? drawSupportTable(f) : buffMode ? buffTable(f, rows, mode, null, r => `${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span>`) : `<table><thead><tr><th>${mode === 'taken' ? 'Unit' : 'Hero'}</th><th title="Damage">DMG</th><th title="Damage per second">DPS</th><th title="Share of the total">D%</th>
     <th title="Crit rate: crits / hits">CRIT</th><th title="Biggest single hit">MaxH</th><th title="Skills used">Casts</th><th>Hits</th></tr></thead><tbody>${body}</tbody></table>`}
     ${mode === 'dealt' ? `<div class="card"><h3 class="hrow">DPS over time <span class="muted">(each point: average DPS over the last ${(view.dpsWin || 10000) / 1000} s)</span><span class="sp"></span>${pick('dpsWin', 10000, [[1000, '1 s'], [3000, '3 s'], [5000, '5 s'], [10000, '10 s']], 'Window')}</h3>${dpsChart(f, rows.slice(0, 8))}</div>` : ''}`;
   $main.querySelectorAll('.tabs button[data-m]').forEach(bt => bt.onclick = () => { view.mode = bt.dataset.m; draw(); });
   if (mode === 'amps') wireAmps(f);
   if (mode === 'cc') wireCc(f);
+  if (mode === 'who') wireWho(f);
   const mp = document.getElementById('mergeP'); if (mp) mp.onclick = () => { view.mergePartners = !view.mergePartners; draw(); };
   $main.querySelectorAll('[data-bm]').forEach(bt => bt.onclick = () => { view.bdMode = bt.dataset.bm; draw(); });
   $main.querySelectorAll('[data-art]').forEach(bt => bt.onclick = () => { view.noArt = bt.dataset.art === 'off'; draw(); });
@@ -1353,6 +1369,165 @@ function wireAmps(f) {
     tip.innerHTML = `<b>${secs(Math.max(0, t - f.t0))}</b>` + AMP_LINES.map(L => `<div><i style="background:${L.color}"></i>${L.label} <b>${+L.get(r, mt).toFixed(1)}%</b></div>`).join('') + `<div>P.DEF <b>${fmt(r.pdef)}</b> · M.DEF <b>${fmt(r.mdef)}</b></div>`;
   };
   svg.onmouseleave = () => { tip.hidden = true; xl.setAttribute('visibility', 'hidden'); };
+}
+
+// ---------- who got buffs: which hero held which buff when, next to everyone's ATK ----------
+// Read from the buffs and ATK logged with each hit, so a hero is seen only when it hits: a buff shows from the first
+// hit that had it to the last. "Highest ATK ally" skills compare the final ATK (buffs included) of every living ally
+// when they fire, summons like Seves too, which is the same stat the log has.
+// Artifact and gear effects from a teammate are not on the buff bar, so they are not in the buff lists: they come from
+// the hit's damage breakdown (parts), which names every source that raised it. ATK and DMG dealt show on any damaging
+// hit, Crit DMG only on crits, and DMG vs bosses / race only on some hits, so not showing means gone only where it could show.
+const WHO_STATS = { 'ATK': 1, 'DMG dealt': 1, 'Crit DMG': 2, 'Skill DMG': 3, 'DMG vs bosses': 3, 'DMG vs race': 3, 'DMG vs debuffed': 3, 'Next auto DMG': 3 };
+function whoData(f) {
+  if (f.who) return f.who;
+  const heroes = new Map();
+  for (const h of f.hits) {
+    const u = f.units.get(h.src);
+    if (!u || u.team !== f.myTeam || (u.summoner && !u.partnerOf)) continue;
+    let H = heroes.get(u.uid); if (!H) heroes.set(u.uid, H = { u, s: [] });
+    const last = H.s[H.s.length - 1];
+    let s = last;
+    if (last && last.ms === h.ms) { if (h.bs >= 0) last.bs = h.bs; if (h.atk > 0) last.atk = h.atk; }
+    else H.s.push(s = { ms: h.ms, bs: h.bs, atk: h.atk > 0 ? h.atk : last?.atk || 0, src: new Set(), dmg: false, crit: false });
+    if (h.parts && f.srcRule >= 2) {
+      for (let i = 0; i < h.parts.length; i += f.partStride) s.src.add(h.parts[i]);
+      if (h.flags & 3) { s.dmg = true; if (h.flags & 4) s.crit = true; }
+    }
+  }
+  // one row per (giver, skill): a skill's buff is often several states at once
+  const rows = new Map();
+  for (const H of heroes.values()) {
+    H.s.sort((a, b) => a.ms - b.ms);
+    const open = new Map(); let prev = null;
+    for (const s of H.s) {
+      const now = new Map();
+      for (const bi of f.bsets[s.bs] || []) {
+        const b = f.buffs[bi]; if (!b || !b.positive) continue;
+        const who = f.units.get(b.from)?.partnerOf ? b.from : f.top(b.from)?.uid;
+        const key = `${who}|${b.skill || b.state}`;
+        const e = now.get(key); if (e) { if (!e.b.icon && b.icon) e.b = b; } else now.set(key, { b, who, kind: 0 });
+      }
+      for (const si of s.src) {
+        const x = f.srcs[si], kind = x && WHO_STATS[x.stat]; if (!kind) continue;
+        const who = f.units.get(x.from)?.partnerOf ? x.from : f.top(x.from)?.uid;
+        const gear = x.skill >= 8000000 && x.skill < 9000000;   // the same gear line from several teammates is one row
+        const key = gear ? `gear|${srcName(f, x.skill, x.from)}` : `${who}|${x.skill}`, e = now.get(key);
+        if (!e) now.set(key, { b: { state: x.stat, from: x.from, skill: x.skill, positive: true, icon: null }, who, kind }); else if (kind < e.kind) e.kind = kind;
+      }
+      for (const [k, iv] of open) if (!now.has(k)) {
+        if (iv.kind === 1 && !s.dmg || iv.kind === 2 && !s.crit || iv.kind === 3 && s.ms - iv.to < 8000) continue;
+        iv.gone = s.ms; open.delete(k);
+      }
+      for (const [k, { b, who, kind }] of now) {
+        if (open.has(k)) { const iv = open.get(k); iv.to = s.ms; iv.kind = Math.min(iv.kind, kind); continue; }
+        let r = rows.get(k); if (!r) rows.set(k, r = { key: k, b, who, givers: new Set(), ivs: [] });
+        r.givers.add(who);
+        const iv = { uid: H.u.uid, from: s.ms, to: s.ms, before: prev ? prev.ms : null, gone: null, kind };
+        r.ivs.push(iv); open.set(k, iv);
+      }
+      prev = s;
+    }
+  }
+  for (const r of rows.values()) {
+    r.name = srcName(f, r.b.skill, r.b.from) || stateLabel(String(r.b.state));
+    r.rank = /^Artifact/.test(r.name) ? 0 : r.key.startsWith('gear|') ? 2 : 1;
+    r.ivs.sort((a, b) => a.from - b.from);
+    r.first = r.ivs[0].from;
+    r.uids = [...new Set(r.ivs.map(iv => iv.uid))];
+    r.self = r.uids.every(x => x === r.who);
+    // how many teammates had it at once; the giver's own copy doesn't count
+    const ev = r.ivs.filter(iv => iv.uid !== r.who).flatMap(iv => [[iv.from, 1], [iv.to, -1]]).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    let n = 0; r.most = 0; for (const [, d] of ev) { n += d; if (n > r.most) r.most = n; }
+  }
+  return f.who = { heroes: [...heroes.values()], rows: [...rows.values()].sort((a, b) => a.rank - b.rank || a.first - b.first) };
+}
+// the hero's last sample at or before t (else null: it had not hit yet)
+function whoAt(H, t) {
+  let lo = 0, hi = H.s.length - 1, r = null;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (H.s[m].ms <= t) { r = H.s[m]; lo = m + 1; } else hi = m - 1; }
+  return r;
+}
+function whoRank(D, t) {
+  return D.heroes.map(H => ({ H, s: whoAt(H, t) })).sort((a, b) => (b.s?.atk ?? -1) - (a.s?.atk ?? -1));
+}
+const secs1 = ms => { const s = Math.max(0, Math.round(ms / 100)) / 10; return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
+function drawWho(f) {
+  if (!f.hasBuffs) return '<p class="muted">This fight was logged before buffs were recorded (plugin 0.1.5 and later record them).</p>';
+  const D = whoData(f); if (!D.heroes.length) return '<p class="muted">No hits by your team yet.</p>';
+  const name = uid => f.units.get(uid)?.name || f.top(uid)?.name || 'Unknown';
+  // the fight's hero colours; a partner counted for its owner elsewhere still gets its own here
+  const ids = groupUnits(f, f.myTeam, 'dealt').map(r => r.u.uid); for (const H of D.heroes) if (!ids.includes(H.u.uid)) ids.push(H.u.uid);
+  const colOf = uid => COLORS[Math.max(0, ids.indexOf(uid)) % COLORS.length];
+  const scope = view.bwScope ?? 0, hero = D.heroes.some(H => H.u.uid === view.bwHero) ? view.bwHero : 0;
+  const pos = ms => Math.max(0, Math.min(100, (ms - f.t0) / f.dur * 100));
+  const few = D.heroes.length > 4 ? 2 : 1;   // some artifacts pick the two highest
+  const hasAtk = D.heroes.some(H => H.s.some(s => s.atk > 0));
+  const T = Math.max(f.t0, Math.min(f.tEnd, view.bwFile === f.file && view.bwT != null ? view.bwT : f.t0 + Math.min(5000, f.dur)));
+  const rows = D.rows.filter(r => (!hero || r.uids.includes(hero)) && (scope === 2 ? r.self : !r.self && (scope === 1 || r.most <= few)));
+  const grid = niceTicks(f.dur, 10);
+  const vg = grid.map(t => `<div class="vg" style="left:${pos(f.t0 + t)}%"></div>`).join('') + `<div class="pin" style="left:${pos(T)}%"></div>`;
+  // ATK lines and, under them, who was highest
+  let atk = '';
+  if (hasAtk) {
+    const all = D.heroes.flatMap(H => H.s.map(s => s.atk)).filter(v => v > 0), max = Math.max(...all), min = Math.min(...all);
+    // log scale: a partner like Seves can have many times everyone else's ATK
+    const y = v => 144 - 138 * Math.log(v / min) / Math.max(0.01, Math.log(max / min));
+    const lines = D.heroes.map(H => {
+      let d = ''; for (const s of H.s) if (s.atk) { const X = (pos(s.ms) * 10).toFixed(1), Y = y(s.atk).toFixed(1); d += d ? `H${X}V${Y}` : `M${X},${Y}`; }
+      return `<path d="${d}" fill="none" stroke="${colOf(H.u.uid)}" stroke-width="${H.u.uid === hero ? 3 : 1.6}" opacity="${hero && H.u.uid !== hero ? .4 : 1}" vector-effect="non-scaling-stroke"/>`;
+    }).join('');
+    const times = [...new Set(D.heroes.flatMap(H => H.s.map(s => s.ms)))].sort((a, b) => a - b), top = [];
+    const cur = new Map(), at = new Map(); for (const H of D.heroes) for (const s of H.s) { if (!at.has(s.ms)) at.set(s.ms, []); at.get(s.ms).push([H.u.uid, s.atk]); }
+    for (const t of times) {
+      for (const [uid, a] of at.get(t)) cur.set(uid, a);
+      let best = 0, bu = null; for (const [uid, a] of cur) if (a > best) { best = a; bu = uid; }
+      if (bu != null && top[top.length - 1]?.uid !== bu) { if (top.length) top[top.length - 1].to = t; top.push({ uid: bu, from: t, to: f.tEnd }); }
+    }
+    atk = `<div class="bl" style="border:0"><div><b>ATK</b><span class="muted">at each hero's hits, buffs included</span><span class="muted">${fmt(min)} to ${fmt(max)}, log scale</span></div></div>
+      <div class="bt" style="border:0;height:150px">${vg}<svg viewBox="0 0 1000 150" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%">${lines}</svg></div>
+      <div class="bl"><div><b>Highest ATK</b></div></div>
+      <div class="bt">${vg}${top.map(x => `<i style="left:${pos(x.from)}%;width:${pos(x.to) - pos(x.from)}%;top:6px;height:14px;border-radius:0;background:${colOf(x.uid)}" data-t="${esc(`${name(x.uid)} has the highest ATK of the heroes seen so far\n${secs1(x.from - f.t0)} – ${secs1(x.to - f.t0)}`)}"></i>`).join('')}</div>`;
+  }
+  const label = r => r.name;
+  // artifact and gear text as the item shows it ("item:skill"; a second-part id shares its artifact's name)
+  const opts = Object.entries(f.raw.opts || {}).map(([k, v]) => [+k.split(':')[1], v]);
+  const textOf = r => r.rank === 1 ? '' : String(opts.find(([k]) => k === r.b.skill)?.[1] || (r.rank === 0 && opts.find(([k]) => srcName(f, k, r.b.from) === r.name)?.[1]) || '').replace(/\[([0-9A-Fa-f]{6}|-|\/?[a-z]+)\]/g, '');
+  const about = r => { const x = textOf(r); return r.rank === 1 ? buffName(f, r) : `${r.name}${x ? '\n' + x : ''}\nFrom ${[...r.givers].map(name).join(', ')}`; };
+  const tipOf = (r, iv) => {
+    const start = iv.before == null ? `Had it by its first hit, ${secs1(iv.from - f.t0)}` : `Got it at ${secs1(iv.from - f.t0)}${iv.from - iv.before > 500 ? ` (or up to ${((iv.from - iv.before) / 1000).toFixed(1)} s earlier: no hit in between)` : ''}`;
+    const end = iv.gone == null ? 'Still had it at its last hit' : `Last seen ${secs1(iv.to - f.t0)}, gone by ${secs1(iv.gone - f.t0)}`;
+    const rank = hasAtk ? whoRank(D, iv.from - 1).filter(x => x.s?.atk).slice(0, 4).map((x, i) => `${i + 1}. ${x.H.u.name} ${fmt(x.s.atk).replace(/<[^>]+>/g, '')}`) : [];
+    return `${name(iv.uid)}: ${label(r)}\n${start}\n${end}${rank.length ? `\n\nATK just before:\n${rank.join('\n')}` : ''}`;
+  };
+  const body = rows.map(r => {
+    const lanes = hero ? [hero] : D.heroes.map(H => H.u.uid).filter(x => r.uids.includes(x)), lh = lanes.length > 3 ? 6 : 12;
+    const bars = r.ivs.filter(iv => !hero || iv.uid === hero).map(iv => `<i style="left:${pos(iv.from)}%;width:${pos(iv.to) - pos(iv.from)}%;top:${5 + lanes.indexOf(iv.uid) * (lh + 2)}px;height:${lh}px;background:${colOf(iv.uid)}" data-t="${esc(tipOf(r, iv))}"></i>`).join('');
+    const who = lanes.length > 3 ? `${lanes.length} heroes` : lanes.map(name).join(', ');
+    return `<div class="bl">${buffIcon(f, r)}<div><span data-t="${esc(about(r))}">${esc(label(r))}</span><span class="muted">${esc(r.givers.size > 2 ? `${r.givers.size} heroes` : [...r.givers].map(name).join(', '))} → ${esc(who)}</span></div></div>
+      <div class="bt" style="min-height:${10 + lanes.length * (lh + 2)}px">${vg}${bars}</div>`;
+  }).join('');
+  const snap = whoRank(D, T).map(({ H, s }, i) => {
+    const has = s ? D.rows.filter(r => r.who !== H.u.uid && r.ivs.some(iv => iv.uid === H.u.uid && iv.from <= s.ms && iv.to >= s.ms)) : [];
+    return `<tr><td><div class="cell">${heroIcon(H.u)}<span>${esc(H.u.name || 'Unit ' + H.u.uid)}</span>${H.u.partnerOf ? `<span class="muted">${esc(H.u.partnerOf)}'s partner</span>` : ''}</div></td>
+      <td>${s?.atk ? (i ? fmt(s.atk) : `<b>${fmt(s.atk)}</b>`) : '<span class="dash">-</span>'}</td><td class="muted">${s ? secs1(s.ms - f.t0) : 'no hit yet'}</td>
+      <td style="text-align:left"><div class="bwicons">${has.map(r => `<span data-t="${esc(about(r))}">${buffIcon(f, r)}</span>`).join('') || '<span class="dash">-</span>'}</div></td></tr>`;
+  }).join('');
+  const none = scope === 0 ? 'No buffs that go to only one or two heroes' : scope === 1 ? 'No buffs from teammates' : 'No self buffs';
+  return `<div class="card"><h3 class="hrow">Who got buffs <span class="muted">(click the chart to pick a time)</span><span class="sp"></span>${pick('bwScope', 0, [[0, 'Picked heroes'], [1, 'All from teammates'], [2, 'Self']], 'Show')}
+      <select id="bwHero"><option value="0">All heroes</option>${D.heroes.map(H => `<option value="${H.u.uid}"${H.u.uid === hero ? ' selected' : ''}>${esc(H.u.name || 'Unit ' + H.u.uid)}</option>`).join('')}</select></h3>
+    <div class="legend">${D.heroes.map(H => `<span><i style="background:${colOf(H.u.uid)}"></i>${esc(H.u.name || '?')}</span>`).join('')}</div>
+    <div class="bw" style="margin-top:8px">${atk}${body}<div></div><div class="bx">${grid.map(t => `<span style="left:${pos(f.t0 + t)}%">${secs(t)}</span>`).join('')}</div></div>
+    ${rows.length ? '' : `<p class="muted">${none}${hero ? ` on ${esc(name(hero))}` : ''} in this fight.</p>`}
+    <p class="muted">Bars are coloured by the hero that has the buff; hover one for the exact time and the ATK order just before it. Buffs are seen at a hero's hits, so one that lands between two hits shows from the next hit. <b>Picked heroes</b> is worked out from the fight: buffs never on more than ${few > 1 ? 'two teammates' : 'one teammate'} at once. A hidden artifact or gear effect a hero puts on itself is not logged${f.srcRule < 2 || !f.hasParts ? ', and this older log has no artifact effects at all' : ''}.</p></div>
+    <div class="card"><h3>At ${secs1(T - f.t0)}</h3><table><thead><tr><th>Hero</th><th title="Final ATK, buffs included">ATK</th><th title="When this hero was last seen: its latest hit up to the picked time">Seen at</th><th style="text-align:left">Buffs from teammates</th></tr></thead><tbody>${snap}</tbody></table></div>`;
+}
+function wireWho(f) {
+  const sel = document.getElementById('bwHero'); if (sel) sel.onchange = () => { view.bwHero = +sel.value; draw(); };
+  $main.querySelectorAll('.bw .bt').forEach(el => el.onclick = e => {
+    const b = el.getBoundingClientRect();
+    view.bwFile = f.file; view.bwT = f.t0 + (e.clientX - b.left) / b.width * f.dur; draw();
+  });
 }
 
 // ---------- crowd control (plugin 0.1.18+) ----------
@@ -1809,7 +1984,7 @@ function drawSetup() {
       ${h.running ? '<div class="err">The game is running: close it to install, update or remove.</div>' : ''}</div>
       <div class="acts">${ok1 && !ok2 ? `<button class="primary" ${dis} onclick="hostSend('install')">${h.plugin ? 'Update' : 'Install'}</button>` : ''}
       ${h.valid && h.plugin ? `<button ${dis} class="${live ? 'primary' : ''}" onclick="hostSend('remove')">Remove</button>` : ''}</div></div>
-    ${krStep}
+    ${k.offered ? krStep : ''}
     ${h.error ? `<div class="err">${esc(h.error)}</div>` : ''}
     <div class="sfoot"><span>KR Meter ${esc(h.app || '')} · uses BepInEx 5 (LGPL-2.1)</span><span class="sp"></span>
       <button ${ok1 ? '' : 'disabled'} onclick="hostSend('openLogs')">Open fights folder</button><button class="${ok2 ? 'primary' : ''}" onclick="setupOpen=false;drawSetup()">${ok2 ? 'Done' : 'Close'}</button></div>`;
