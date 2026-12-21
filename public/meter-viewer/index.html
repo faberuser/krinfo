@@ -133,6 +133,7 @@ button:disabled { opacity:.45; cursor:default; }
 .gl tr.gl-strip td { height:auto; padding:2px 8px 10px; border-bottom:1px solid #1b1c21; }
 .gl svg { display:block; width:100%; height:14px; border-radius:3px; background:#24252c; }
 .gl-ax { display:flex; justify-content:space-between; font-size:11px; color:var(--dim); }
+.fl .fl-up { color:#7fd19b; font-size:12px; margin-left:3px; }
 .fl-selbar { display:flex; align-items:center; gap:8px; font-size:13px; }
 .fl-selbar button { background:var(--panel); border:1px solid var(--line); color:var(--text); border-radius:5px; padding:3px 9px; cursor:pointer; font:inherit; }
 .fl-selbar button.danger { background:#5a2328; border-color:#7a2e35; color:#ffd9dc; }
@@ -1191,7 +1192,8 @@ function drawList() {
       const li = listInfo(f), live = f.file === LIVE_NAME;
       const tags = li.tags.map(([l, c]) => `<span class="tag ${c}">${esc(l)}</span>`).join('') + (live ? '<span class="live">LIVE</span>' : f.raw.end && f.raw.end !== 'win' && f.raw.end !== 'clear' ? `<span class="tag end">${esc(f.raw.end)}</span>` : '');
       const ck = CAN_DELETE() ? `<td class="ck">${live ? '' : `<input type="checkbox" data-ck="${esc(f.file)}"${SEL.has(f.file) ? ' checked' : ''}>`}</td>` : '';
-      return `<tr class="r${SEL.has(f.file) ? ' picked' : ''}" data-i="${esc(f.file)}">${ck}<td class="id">${live ? '' : '#' + ids.get(f)}</td>
+      const upd = SERVER.up?.has(f.file) ? ' <span class="fl-up" data-t="Uploaded to krinfo">✓</span>' : '';
+      return `<tr class="r${SEL.has(f.file) ? ' picked' : ''}" data-i="${esc(f.file)}">${ck}<td class="id">${live ? '' : '#' + ids.get(f)}${upd}</td>
         <td><div class="cell">${f.boss ? heroIcon(f.boss) : ''}<div class="enc">${tags}<b>${esc(f.boss?.name && !/^CREATURE_NAME_/.test(f.boss.name) ? f.boss.name : 'Unknown enemy')}</b></div></div></td>
         <td><div class="team">${li.heroes.map(r => `<span data-t="${esc(`${r.u.name}: ${fmt(r.dmg)} (${li.total ? (r.dmg / li.total * 100).toFixed(1) : 0}%)`)}">${heroIcon(r.u)}</span>`).join('')}</div></td>
         <td style="text-align:left"><div class="cell">${li.top ? `${heroIcon(li.top.u)}<span>${esc(li.top.u.name || '?')}</span>` : '<span class="dash">-</span>'}</div></td>
@@ -1683,6 +1685,8 @@ async function poll() {
   try { const r = await fetch('api/logs', { cache: 'no-store' }); if (!r.ok) return; list = await r.json(); } catch { return; }
   const first = !SERVER.on; SERVER.on = true;
   let changed = first;
+  const up = list.filter(it => it.up).map(it => it.name).join('\n');
+  if (up !== SERVER.upKey) { SERVER.upKey = up; SERVER.up = new Set(up ? up.split('\n') : []); changed = true; }
   if (OVERLAY) {   // the overlay only needs the newest fight
     list = list.slice(0, 1);
     for (let i = fights.length - 1; i >= 0; i--) if (fights[i].file !== LIVE_NAME && fights[i].file !== list[0]?.name) { fights.splice(i, 1); changed = true; }
@@ -1783,6 +1787,16 @@ function drawSetup() {
     : !h.current ? 'Installed, but this app has a newer plugin. Update to get it.'
     : 'Installed and up to date. Fights are saved after each battle.';
   const dis = busy || h.running ? 'disabled' : '';
+  const k = h.kr || {}, bd = busy ? 'disabled' : '';
+  const typed = document.getElementById('krLink'), typedV = typed?.value || '', typedF = document.activeElement === typed;
+  const krStep = `<div class="step ${k.connected ? 'done' : ''}"><span class="n">${k.connected ? '✓' : '3'}</span><div class="b"><div class="t">Upload to krinfo <span class="muted" style="font-weight:normal">(optional)</span></div>
+      ${k.connected ? `<div class="d">Connected as <b>${esc(k.name || '?')}</b> on ${esc(k.site || '')}. ${!k.auto ? 'Uploading is paused.' : k.busy ? 'Uploading…' : k.pending ? `${k.pending} fight${k.pending > 1 ? 's' : ''} waiting to upload.` : 'Each fight uploads after the battle; ✓ in the list marks the ones that went up.'}</div>
+        ${k.earlier ? `<div class="d">${k.earlier} fight${k.earlier > 1 ? 's' : ''} from before you connected ${k.earlier > 1 ? 'are' : 'is'} not uploaded. <a href="#" onclick="hostSend('kr:earlier');return false">Upload ${k.earlier > 1 ? 'them' : 'it'} too</a></div>` : ''}`
+      : `<div class="d">Share your fights with the testers on krinfo's Balance board. On its <b>Meter</b> tab press <b>Connect KR Meter</b>, then copy the link and paste it here.</div>
+        <div class="d"><input id="krLink" placeholder="Paste the connect link" autocomplete="off" spellcheck="false" style="width:100%;margin-top:6px;background:#111216;border:1px solid var(--line);color:var(--text);border-radius:5px;padding:6px 8px;font:inherit"></div>`}
+      ${k.error ? `<div class="err">${esc(k.error)}${k.connected ? ' <a href="#" onclick="hostSend(\'kr:retry\');return false">Retry now</a>' : ''}</div>` : ''}</div>
+      <div class="acts">${k.connected ? `<button ${bd} onclick="hostSend('kr:auto:${k.auto ? 0 : 1}')">${k.auto ? 'Pause' : 'Resume'}</button><button ${bd} onclick="hostSend('kr:disconnect')">Disconnect</button>`
+        : `<button class="primary" ${bd} onclick="krConnect()">Connect</button>`}</div></div>`;
   document.getElementById('sbox').innerHTML = `<h2>Set up KR Meter</h2>
     <div class="muted">KR Meter reads your fights from the game and shows the damage of every hero and skill.</div>
     <div class="note"><b>Test server only.</b> This works on the SPRK test client. The live server rejects modded clients at login, so don't install it into your live game folder.</div>
@@ -1795,9 +1809,16 @@ function drawSetup() {
       ${h.running ? '<div class="err">The game is running: close it to install, update or remove.</div>' : ''}</div>
       <div class="acts">${ok1 && !ok2 ? `<button class="primary" ${dis} onclick="hostSend('install')">${h.plugin ? 'Update' : 'Install'}</button>` : ''}
       ${h.valid && h.plugin ? `<button ${dis} class="${live ? 'primary' : ''}" onclick="hostSend('remove')">Remove</button>` : ''}</div></div>
+    ${krStep}
     ${h.error ? `<div class="err">${esc(h.error)}</div>` : ''}
     <div class="sfoot"><span>KR Meter ${esc(h.app || '')} · uses BepInEx 5 (LGPL-2.1)</span><span class="sp"></span>
       <button ${ok1 ? '' : 'disabled'} onclick="hostSend('openLogs')">Open fights folder</button><button class="${ok2 ? 'primary' : ''}" onclick="setupOpen=false;drawSetup()">${ok2 ? 'Done' : 'Close'}</button></div>`;
+  const again = document.getElementById('krLink');
+  if (again) { again.value = typedV; if (typedF) again.focus(); again.onkeydown = e => { if (e.key === 'Enter') krConnect(); }; }
+}
+function krConnect() {
+  const v = (document.getElementById('krLink')?.value || '').trim();
+  if (v) hostSend('kr:connect:' + v);
 }
 if (HOSTED && !OVERLAY) {
   document.getElementById('ovBtn').hidden = false;
@@ -1815,6 +1836,7 @@ if (HOSTED && !OVERLAY) {
     drawPill(); drawSetup();
     if (d.after === 'pick' || d.after === 'install') { SERVER.seen.clear(); fights.length = 0; poll(); }
     if (d.after === 'delete') { if (d.error) alert(d.error); poll(); }
+    if (d.after === 'kr') poll();
   });
   hostSend('state');
   setInterval(() => { if (!busy) window.chrome.webview.postMessage('state'); }, 5000);
@@ -1879,6 +1901,16 @@ if (OVERLAY) document.body.classList.add('ov');
 window.KRM = { load, fights, draw, setView: v => { view = v; draw(); } };
 draw();
 // Hosted on another site (?assets=...) there is no KRMeter.exe to ask for logs.
+// A host site (krinfo's Meter tab) hands in a fight it fetched with its own sign-in: this page runs sandboxed,
+// without that site's origin, so it can't fetch it itself. Only from the page around this one.
+if (window.parent !== window) window.addEventListener('message', e => {
+  const d = e.data;
+  if (e.source !== window.parent || !d || d.type !== 'krmeter-log' || typeof d.text !== 'string' || typeof d.name !== 'string') return;
+  const name = d.name.slice(0, 160);
+  try { load(name, d.text); } catch (err) { alert(`${name}: ${err.message}`); return; }
+  view = { page: 'fight', fight: name, mode: 'dealt', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, listQ: view.listQ, listPage: view.listPage };
+  draw();
+});
 (ASSETS ? Promise.resolve() : poll()).then(() => { if (SERVER.on) { document.querySelector('label.btn').hidden = true; setInterval(poll, 4000); setInterval(livePoll, 1000); livePoll(); } });
 </script>
 </body>
