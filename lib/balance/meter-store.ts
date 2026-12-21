@@ -1,0 +1,262 @@
+import { createHash, randomBytes } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
+import type Database from "libsql"
+import type { Board } from "@/lib/balance/data-store"
+import { BalanceError } from "@/lib/balance/errors"
+import { METER_LIMITS, readMeterLog, type MeterKey, type MeterLog, type MeterSummary } from "@/lib/balance/meter"
+import type { BalanceUser } from "@/lib/balance/types"
+
+const SCHEMA = `
+-- Keys the KR Meter app uploads with. Each can only upload logs, for the person who made it.
+CREATE TABLE IF NOT EXISTS meter_keys (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	token_hash TEXT NOT NULL UNIQUE,
+	created_at INTEGER NOT NULL,
+	last_used_at INTEGER
+);
+-- One-time connect links: the meter trades one for a key.
+CREATE TABLE IF NOT EXISTS meter_codes (
+	code_hash TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	expires_at INTEGER NOT NULL
+);
+-- The logs are in the meter-logs folder next to the database, packed (gzip).
+CREATE TABLE IF NOT EXISTS meter_logs (
+	id TEXT PRIMARY KEY,
+	user_id TEXT NOT NULL REFERENCES users(id),
+	key_id INTEGER REFERENCES meter_keys(id) ON DELETE SET NULL,
+	name TEXT NOT NULL,
+	sha256 TEXT NOT NULL,
+	size INTEGER NOT NULL,
+	packed_size INTEGER NOT NULL,
+	summary TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	UNIQUE (user_id, sha256)
+);
+CREATE INDEX IF NOT EXISTS meter_logs_created ON meter_logs (created_at);
+`
+
+const hash = (text: string) => createHash("sha256").update(text).digest("hex")
+
+interface LogRow {
+	id: string
+	name: string
+	user_id: string
+	uploader: string
+	created_at: number
+	size: number
+	summary: string
+}
+
+/** Fights uploaded by the KR Meter app. Everyone on the team can open them; editors can connect a meter. */
+export class MeterStore {
+	constructor(
+		private readonly db: Database.Database,
+		/** Where the logs are kept. */
+		readonly folder: string,
+		private readonly board: Board,
+	) {
+		db.exec(SCHEMA)
+	}
+
+	private all<T>(sql: string, ...params: unknown[]): T[] {
+		return this.db.prepare(sql).all(...params) as T[]
+	}
+
+	private get<T>(sql: string, ...params: unknown[]): T | undefined {
+		return this.db.prepare(sql).get(...params) as T | undefined
+	}
+
+	private run(sql: string, ...params: unknown[]) {
+		return this.db.prepare(sql).run(...params)
+	}
+
+	// ---- connecting a meter ----------------------------------------------------
+
+	/** A one-time code for a connect link. Editors only: a key can upload. */
+	connectCode(actorId: string, now = Date.now()): string {
+		const code = randomBytes(18).toString("base64url")
+		this.board.write(() => {
+			this.board.actor(actorId)
+			this.run("DELETE FROM meter_codes WHERE expires_at < ?", now)
+			this.run("INSERT INTO meter_codes VALUES (?, ?, ?)", hash(code), actorId, now + METER_LIMITS.codeMs)
+		})
+		return code
+	}
+
+	/** The meter trades a code for its key, once. The key is only ever shown to the meter. */
+	redeem(code: string, now = Date.now()): { key: string; user: BalanceUser } {
+		const key = `krm_${randomBytes(32).toString("base64url")}`
+		const user = this.board.write(() => {
+			const row = this.get<{ user_id: string; expires_at: number }>(
+				"SELECT user_id, expires_at FROM meter_codes WHERE code_hash = ?",
+				hash(code),
+			)
+			if (row) this.run("DELETE FROM meter_codes WHERE code_hash = ?", hash(code))
+			if (!row || row.expires_at < now)
+				throw new BalanceError(
+					"This connect link was already used or has expired. Make a new one on the Meter tab.",
+				)
+			const user = this.board.actor(row.user_id)
+			const keys = this.all<{ id: number }>(
+				"SELECT id FROM meter_keys WHERE user_id = ? ORDER BY id DESC",
+				row.user_id,
+			)
+			// Each connect adds a key; the oldest go once there are too many.
+			for (const { id } of keys.slice(METER_LIMITS.keysPerPerson - 1))
+				this.run("DELETE FROM meter_keys WHERE id = ?", id)
+			this.run(
+				"INSERT INTO meter_keys (user_id, token_hash, created_at) VALUES (?, ?, ?)",
+				row.user_id,
+				hash(key),
+				now,
+			)
+			return user
+		})
+		return { key, user }
+	}
+
+	/** Who a key uploads for: still on the team and still allowed to edit. */
+	keyUser(key: string, now = Date.now()): { user: BalanceUser; keyId: number } | null {
+		if (!/^krm_[\w-]{43}$/.test(key)) return null
+		const row = this.get<{ id: number; user_id: string }>(
+			"SELECT id, user_id FROM meter_keys WHERE token_hash = ?",
+			hash(key),
+		)
+		if (!row) return null
+		let user: BalanceUser
+		try {
+			user = this.board.actor(row.user_id)
+		} catch {
+			return null
+		}
+		this.run("UPDATE meter_keys SET last_used_at = ? WHERE id = ?", now, row.id)
+		return { user, keyId: row.id }
+	}
+
+	keys(userId: string): MeterKey[] {
+		return this.all<{ id: number; created_at: number; last_used_at: number | null }>(
+			"SELECT id, created_at, last_used_at FROM meter_keys WHERE user_id = ? ORDER BY id DESC",
+			userId,
+		).map((row) => ({ id: row.id, createdAt: row.created_at, lastUsedAt: row.last_used_at }))
+	}
+
+	/** The meter disconnects itself: it sends its own key, which stops working. */
+	revokeByKey(key: string): boolean {
+		if (!/^krm_[\w-]{43}$/.test(key)) return false
+		return this.board.write(() => this.run("DELETE FROM meter_keys WHERE token_hash = ?", hash(key)).changes > 0)
+	}
+
+	/** Disconnect a meter: its key stops working at once. Only for its owner. */
+	revokeKey(actorId: string, keyId: number) {
+		this.board.write(() => {
+			const { changes } = this.run("DELETE FROM meter_keys WHERE id = ? AND user_id = ?", keyId, actorId)
+			if (!changes) throw new BalanceError("This meter was already disconnected.")
+		})
+	}
+
+	// ---- logs --------------------------------------------------------------------
+
+	logPath(id: string): string {
+		return path.join(this.folder, id)
+	}
+
+	/**
+	 * Keep an uploaded log, packed as it came. The same file uploaded again by the same person is
+	 * not kept twice: the answer is the copy already there.
+	 */
+	addLog(
+		userId: string,
+		keyId: number,
+		name: string,
+		packed: Buffer,
+		now = Date.now(),
+	): { id: string; duplicate: boolean } {
+		if (packed.length > METER_LIMITS.packedBytes) throw new BalanceError("This log is too big.")
+		const { summary, rawSize } = readMeterLog(packed)
+		const sha = createHash("sha256").update(packed).digest("hex")
+		const old = this.get<{ id: string }>("SELECT id FROM meter_logs WHERE user_id = ? AND sha256 = ?", userId, sha)
+		if (old) return { id: old.id, duplicate: true }
+		const id = randomBytes(16).toString("hex")
+		fs.mkdirSync(this.folder, { recursive: true })
+		fs.writeFileSync(this.logPath(id), packed)
+		try {
+			this.board.write(() => {
+				this.board.actor(userId)
+				this.run(
+					"INSERT INTO meter_logs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+					id,
+					userId,
+					keyId,
+					cleanName(name),
+					sha,
+					rawSize,
+					packed.length,
+					JSON.stringify(summary),
+					now,
+				)
+			})
+		} catch (error) {
+			fs.rmSync(this.logPath(id), { force: true })
+			throw error
+		}
+		return { id, duplicate: false }
+	}
+
+	/** The newest fights first. */
+	logs(limit = METER_LIMITS.listed): MeterLog[] {
+		return this.all<LogRow>(
+			`SELECT l.id, l.name, l.user_id, u.name AS uploader, l.created_at, l.size, l.summary
+			FROM meter_logs l JOIN users u ON u.id = l.user_id ORDER BY l.created_at DESC LIMIT ?`,
+			limit,
+		).map(toLog)
+	}
+
+	log(id: string): MeterLog | null {
+		const row = this.get<LogRow>(
+			`SELECT l.id, l.name, l.user_id, u.name AS uploader, l.created_at, l.size, l.summary
+			FROM meter_logs l JOIN users u ON u.id = l.user_id WHERE l.id = ?`,
+			id,
+		)
+		return row ? toLog(row) : null
+	}
+
+	/** The uploader can delete their fights; owners can delete any. Deleted for good. */
+	deleteLogs(actorId: string, ids: string[]) {
+		const gone = this.board.write(() => {
+			const actor = this.board.actor(actorId)
+			const out: string[] = []
+			for (const id of ids) {
+				const row = this.get<{ user_id: string }>("SELECT user_id FROM meter_logs WHERE id = ?", id)
+				if (!row) continue
+				if (row.user_id !== actorId && actor.role !== "owner")
+					throw new BalanceError("You can only delete fights you uploaded.")
+				this.run("DELETE FROM meter_logs WHERE id = ?", id)
+				out.push(id)
+			}
+			return out
+		})
+		for (const id of gone) fs.rmSync(this.logPath(id), { force: true })
+	}
+}
+
+function toLog(row: LogRow): MeterLog {
+	return {
+		id: row.id,
+		name: row.name,
+		uploaderId: row.user_id,
+		uploaderName: row.uploader,
+		uploadedAt: row.created_at,
+		size: row.size,
+		summary: JSON.parse(row.summary) as MeterSummary,
+	}
+}
+
+/** A plain file name: no folders, no invisible characters. */
+function cleanName(name: string): string {
+	const last = name.split(/[\\/]/).at(-1) ?? ""
+	const clean = last.replace(/\p{C}/gu, "").trim().slice(0, 120)
+	return clean || "fight.json"
+}
