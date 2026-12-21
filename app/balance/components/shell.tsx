@@ -25,6 +25,7 @@ export default function Shell({ user, active, path, title, description, children
 		{ href: "/balance", label: "Board", count: 0 },
 		{ href: "/balance/data", label: "Data", count: 0 },
 		{ href: "/balance/tools", label: "Tools", count: 0 },
+		{ href: "/balance/meter", label: "Meter", count: 0 },
 		...(user.role === "owner" ? [{ href: "/balance/members", label: "Members", count: requests }] : []),
 	]
 	return (
