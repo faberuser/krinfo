@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server"
 import { balanceConfig } from "@/lib/balance/config"
 import { BalanceError, isBalanceError } from "@/lib/balance/errors"
-import { METER_LIMITS } from "@/lib/balance/meter"
+import { METER_LIMITS, NOT_CONNECTED, type MeterError } from "@/lib/balance/meter"
 import { balanceStore } from "@/lib/balance/session"
 
 export const dynamic = "force-dynamic"
@@ -15,18 +15,15 @@ export async function POST(request: NextRequest) {
 	const store = balanceStore().meter
 	const auth = request.headers.get("authorization") ?? ""
 	const who = auth.startsWith("Bearer ") ? store.keyUser(auth.slice(7).trim()) : null
-	if (!who)
-		return Response.json(
-			{ error: "This meter isn't connected any more. Connect it again from the Meter tab." },
-			{ status: 401 },
-		)
+	if (!who) return Response.json({ error: NOT_CONNECTED }, { status: 401 })
 	try {
 		const packed = await readBody(request.body, METER_LIMITS.packedBytes)
 		const name = request.nextUrl.searchParams.get("name") ?? ""
-		const { id, duplicate } = store.addLog(who.user.id, who.keyId, name, packed)
+		const { id, duplicate } = await store.addLog(who.user.id, who.keyId, name, packed)
 		return Response.json({ id, duplicate }, { status: duplicate ? 200 : 201 })
 	} catch (error) {
-		if (isBalanceError(error)) return Response.json({ error: error.message }, { status: 400 })
+		if (isBalanceError(error))
+			return Response.json({ error: error.message }, { status: (error as Partial<MeterError>).status ?? 400 })
 		console.error("Meter upload failed:", error)
 		return Response.json({ error: "Something went wrong. The fight wasn't saved." }, { status: 500 })
 	}

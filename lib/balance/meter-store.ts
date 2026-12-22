@@ -1,10 +1,19 @@
 import { createHash, randomBytes } from "node:crypto"
 import fs from "node:fs"
+import { mkdir, rm, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type Database from "libsql"
 import type { Board } from "@/lib/balance/data-store"
-import { BalanceError } from "@/lib/balance/errors"
-import { METER_LIMITS, readMeterLog, type MeterKey, type MeterLog, type MeterSummary } from "@/lib/balance/meter"
+import { BalanceError, isBalanceError } from "@/lib/balance/errors"
+import {
+	METER_LIMITS,
+	MeterError,
+	NOT_CONNECTED,
+	type MeterKey,
+	type MeterLog,
+	type MeterSummary,
+} from "@/lib/balance/meter"
+import { readMeterLog } from "@/lib/balance/meter-worker"
 import type { BalanceUser } from "@/lib/balance/types"
 
 const SCHEMA = `
@@ -37,6 +46,17 @@ CREATE TABLE IF NOT EXISTS meter_logs (
 );
 CREATE INDEX IF NOT EXISTS meter_logs_created ON meter_logs (created_at);
 `
+
+// What a search looks in, one thing per line. Words have no spaces, so none can match across two.
+const SEARCHED = `
+SELECT l.rowid AS n, concat_ws(char(10),
+	json_extract(l.summary, '$.boss'),
+	json_extract(l.summary, '$.date'),
+	u.name,
+	json_extract(l.summary, '$.chapter') || '-' || json_extract(l.summary, '$.dungeon'),
+	(SELECT group_concat(value, char(10)) FROM json_each(l.summary, '$.heroes'))
+) AS text
+FROM meter_logs l JOIN users u ON u.id = l.user_id`
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
 
@@ -163,28 +183,64 @@ export class MeterStore {
 		return path.join(this.folder, id)
 	}
 
+	/** Packed bytes and fights someone keeps here. */
+	usage(userId: string): { bytes: number; count: number } {
+		const { bytes, count } = this.get<{ bytes: number; count: number }>(
+			"SELECT coalesce(sum(packed_size), 0) AS bytes, count(*) AS count FROM meter_logs WHERE user_id = ?",
+			userId,
+		)!
+		return { bytes, count }
+	}
+
+	/**
+	 * Whether this log may be added: the meter is still connected, its person can still edit and has
+	 * room. Answers the copy already kept, if there is one.
+	 */
+	private checkUpload(userId: string, keyId: number, sha: string, size: number): string | null {
+		if (!this.get("SELECT id FROM meter_keys WHERE id = ? AND user_id = ?", keyId, userId))
+			throw new MeterError(NOT_CONNECTED, 401)
+		try {
+			this.board.actor(userId)
+		} catch (error) {
+			throw isBalanceError(error) ? new MeterError(NOT_CONNECTED, 401) : error
+		}
+		const old = this.get<{ id: string }>("SELECT id FROM meter_logs WHERE user_id = ? AND sha256 = ?", userId, sha)
+		if (old) return old.id
+		if (this.usage(userId).bytes + size > METER_LIMITS.storedBytes)
+			throw new MeterError(
+				`Your uploaded fights take up all of your ${METER_LIMITS.storedBytes / 1024 ** 3} GB. Delete old fights on the Meter tab to make room.`,
+				507,
+			)
+		return null
+	}
+
 	/**
 	 * Keep an uploaded log, packed as it came. The same file uploaded again by the same person is
 	 * not kept twice: the answer is the copy already there.
 	 */
-	addLog(
+	async addLog(
 		userId: string,
 		keyId: number,
 		name: string,
 		packed: Buffer,
 		now = Date.now(),
-	): { id: string; duplicate: boolean } {
+	): Promise<{ id: string; duplicate: boolean }> {
 		if (packed.length > METER_LIMITS.packedBytes) throw new BalanceError("This log is too big.")
-		const { summary, rawSize } = readMeterLog(packed)
 		const sha = createHash("sha256").update(packed).digest("hex")
-		const old = this.get<{ id: string }>("SELECT id FROM meter_logs WHERE user_id = ? AND sha256 = ?", userId, sha)
-		if (old) return { id: old.id, duplicate: true }
+		// Refuse what can be refused before the work of reading it.
+		const kept = this.checkUpload(userId, keyId, sha, packed.length)
+		if (kept) return { id: kept, duplicate: true }
+		const { summary, rawSize } = await readMeterLog(packed)
 		const id = randomBytes(16).toString("hex")
-		fs.mkdirSync(this.folder, { recursive: true })
-		fs.writeFileSync(this.logPath(id), packed)
+		let old: string | null = null
+		let saved = false
 		try {
+			await mkdir(this.folder, { recursive: true })
+			await writeFile(this.logPath(id), packed)
 			this.board.write(() => {
-				this.board.actor(userId)
+				// Again: the meter can be disconnected, or the same log arrive twice, in the meantime.
+				old = this.checkUpload(userId, keyId, sha, packed.length)
+				if (old) return
 				this.run(
 					"INSERT INTO meter_logs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 					id,
@@ -198,20 +254,48 @@ export class MeterStore {
 					now,
 				)
 			})
-		} catch (error) {
-			fs.rmSync(this.logPath(id), { force: true })
-			throw error
+			saved = !old
+		} finally {
+			if (!saved) await rm(this.logPath(id), { force: true })
 		}
-		return { id, duplicate: false }
+		return old ? { id: old, duplicate: true } : { id, duplicate: false }
 	}
 
-	/** The newest fights first. */
-	logs(limit = METER_LIMITS.listed): MeterLog[] {
-		return this.all<LogRow>(
+	/**
+	 * One page of the fights, the newest first. Every word of `query` must be somewhere in the boss,
+	 * the date, the uploader, the heroes or the mode's numbers, as in "7004-1".
+	 */
+	page({ query = "", page = 1 }: { query?: string; page?: number }): {
+		logs: MeterLog[]
+		total: number
+		page: number
+		pages: number
+	} {
+		const words = query.slice(0, METER_LIMITS.searchChars).split(/\s+/).filter(Boolean)
+		const found: string[] = []
+		const params: string[] = []
+		for (const word of words.slice(0, METER_LIMITS.searchWords)) {
+			// SQLite only ignores the case of A to Z, so other letters are tried in both.
+			const forms = [...new Set([word, word.toLowerCase(), word.toUpperCase()])]
+			found.push(`(${forms.map(() => "text LIKE ? ESCAPE '\\'").join(" OR ")})`)
+			params.push(...forms.map((form) => `%${form.replace(/[\\%_]/g, "\\$&")}%`))
+		}
+		const from = found.length
+			? `WITH searched AS MATERIALIZED (${SEARCHED}) SELECT n FROM searched WHERE ${found.join(" AND ")}`
+			: "SELECT rowid AS n FROM meter_logs"
+		const { total } = this.get<{ total: number }>(`SELECT count(*) AS total FROM (${from})`, ...params)!
+		const pages = Math.max(1, Math.ceil(total / METER_LIMITS.pageSize))
+		const shown = Math.min(Math.max(Math.trunc(page) || 1, 1), pages)
+		const logs = this.all<LogRow>(
 			`SELECT l.id, l.name, l.user_id, u.name AS uploader, l.created_at, l.size, l.summary
-			FROM meter_logs l JOIN users u ON u.id = l.user_id ORDER BY l.created_at DESC LIMIT ?`,
-			limit,
+			FROM meter_logs l JOIN users u ON u.id = l.user_id
+			${found.length ? `WHERE l.rowid IN (${from})` : ""}
+			ORDER BY l.created_at DESC, l.rowid DESC LIMIT ? OFFSET ?`,
+			...params,
+			METER_LIMITS.pageSize,
+			(shown - 1) * METER_LIMITS.pageSize,
 		).map(toLog)
+		return { logs, total, page: shown, pages }
 	}
 
 	log(id: string): MeterLog | null {

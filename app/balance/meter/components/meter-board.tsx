@@ -1,20 +1,39 @@
 "use client"
 
-import { useMemo, useRef, useState, useTransition } from "react"
-import { Link2, Loader2, Search, Trash2 } from "lucide-react"
+import { useState, useTransition } from "react"
+import { Link2, Loader2, Trash2 } from "lucide-react"
+import Link from "next/link"
 import ActionForm from "@/app/balance/components/action-form"
 import CopyButton from "@/app/balance/components/copy-button"
 import Notice from "@/app/balance/components/notice"
+import FightSearch from "@/app/balance/meter/components/fight-search"
+import { meterPath } from "@/app/balance/meter/components/meter-path"
+import StorageUse from "@/app/balance/meter/components/storage-use"
+import { useViewer } from "@/app/balance/meter/components/use-viewer"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { deleteMeterLogsAction, meterConnectAction, revokeMeterKeyAction } from "@/lib/balance/actions"
 import type { MeterKey, MeterLog } from "@/lib/balance/meter"
 
+interface MyMeter {
+	keys: MeterKey[]
+	usage: { bytes: number; count: number }
+	storageLimit: number
+}
+
 interface Props {
+	/** One page of the fights that match the search, newest first. */
 	logs: MeterLog[]
+	/** How many match on all pages. */
+	total: number
+	page: number
+	pages: number
+	query: string
+	/** False when nobody has uploaded a fight yet, whatever the search. */
+	any: boolean
 	/** Null for viewers, who can't connect a meter. */
-	keys: MeterKey[] | null
+	meter: MyMeter | null
 	userId: string
 	isOwner: boolean
 	siteUrl: string
@@ -52,74 +71,47 @@ const duration = (ms: number) => {
 }
 
 /** Shared fights, connecting a meter, and the viewer they open in. */
-export default function MeterBoard({ logs, keys, userId, isOwner, siteUrl, basePath, viewerSrc, now }: Props) {
-	const frame = useRef<HTMLIFrameElement>(null)
-	const [query, setQuery] = useState("")
-	const [opening, setOpening] = useState<string | null>(null)
-	const [error, setError] = useState<string>()
-	const found = useMemo(() => {
-		const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-		if (!words.length) return logs
-		return logs.filter((log) => {
-			const s = log.summary
-			const hay = [s.boss, s.date, log.uploaderName, ...s.heroes, `${s.chapter}-${s.dungeon}`]
-				.join(" ")
-				.toLowerCase()
-			return words.every((word) => hay.includes(word))
-		})
-	}, [logs, query])
-
-	/**
-	 * The viewer runs without this site's origin, so it can't fetch with the sign-in itself: the page
-	 * fetches the fight and hands its text to the viewer.
-	 */
-	async function open(log: MeterLog) {
-		setError(undefined)
-		setOpening(log.id)
-		try {
-			const response = await fetch(`${basePath}/api/balance/meter/logs/${log.id}`, { cache: "no-store" })
-			if (!response.ok)
-				throw new Error(response.status === 404 ? "This fight was deleted." : "The fight couldn't be loaded.")
-			const text = await new Response(response.body!.pipeThrough(new DecompressionStream("gzip"))).text()
-			frame.current?.contentWindow?.postMessage(
-				{ type: "krmeter-log", name: `${log.id.slice(0, 6)} ${log.name}`, text },
-				"*",
-			)
-			frame.current?.scrollIntoView({ behavior: "smooth", block: "start" })
-		} catch (failure) {
-			setError(failure instanceof Error && failure.message ? failure.message : "The fight couldn't be loaded.")
-		} finally {
-			setOpening(null)
-		}
-	}
+export default function MeterBoard({
+	logs,
+	total,
+	page,
+	pages,
+	query,
+	any,
+	meter,
+	userId,
+	isOwner,
+	siteUrl,
+	basePath,
+	viewerSrc,
+	now,
+}: Props) {
+	const { frame, ping, open, opening, error } = useViewer(basePath)
+	const count = `${total} ${total === 1 ? "fight" : "fights"}${query ? " found" : ""}`
 
 	return (
 		<div className="space-y-6">
-			{keys && <Connect keys={keys} siteUrl={siteUrl} now={now} />}
+			{meter && <Connect meter={meter} siteUrl={siteUrl} now={now} />}
 			<Card className="gap-4">
 				<CardHeader>
 					<CardTitle>
 						<h2>Uploaded fights</h2>
 					</CardTitle>
 					<CardDescription>
-						{logs.length
-							? `Everyone's fights, newest first${logs.length >= 500 ? " (the last 500)" : ""}. Open one to see it below.`
-							: "No fights yet. Connect your KR Meter above and they show up here after each battle."}
+						{any
+							? "Everyone's fights, newest first. Open one to see it below. Fights stay until someone deletes them."
+							: `No fights yet. ${meter ? "Connect your KR Meter above and they" : "They"} show up here after each battle.`}
 					</CardDescription>
 				</CardHeader>
-				{logs.length > 0 && (
+				{any && (
 					<CardContent className="space-y-3">
-						<label className="flex max-w-sm items-center gap-2 rounded-md border px-2">
-							<Search className="text-muted-foreground size-4" />
-							<Input
-								value={query}
-								onChange={(event) => setQuery(event.target.value)}
-								placeholder="Search bosses, heroes, dates, uploaders"
-								className="border-0 shadow-none focus-visible:ring-0"
-							/>
-						</label>
+						<FightSearch query={query} />
 						{error && <Notice kind="error">{error}</Notice>}
-						<div className="max-h-[420px] overflow-auto rounded-md border">
+						<div
+							// Start at the top of each page.
+							key={`${page} ${query}`}
+							className="max-h-[420px] overflow-auto rounded-md border"
+						>
 							<table className="w-full text-sm">
 								<thead className="bg-muted/50 sticky top-0 text-left">
 									<tr>
@@ -132,7 +124,7 @@ export default function MeterBoard({ logs, keys, userId, isOwner, siteUrl, baseP
 									</tr>
 								</thead>
 								<tbody>
-									{found.map((log) => (
+									{logs.map((log) => (
 										<tr key={log.id} className="hover:bg-muted/40 border-t">
 											<td className="px-3 py-2 whitespace-nowrap tabular-nums">
 												{log.summary.date}
@@ -167,11 +159,11 @@ export default function MeterBoard({ logs, keys, userId, isOwner, siteUrl, baseP
 													<Button
 														size="sm"
 														variant="outline"
-														onClick={() => open(log)}
-														disabled={opening !== null}
+														onClick={() => open(log.id, log.name)}
+														disabled={opening === log.id}
 													>
 														{opening === log.id && <Loader2 className="animate-spin" />}
-														Open
+														{opening === log.id ? "Opening" : "Open"}
 													</Button>
 													{(log.uploaderId === userId || isOwner) && (
 														<ActionForm
@@ -196,7 +188,7 @@ export default function MeterBoard({ logs, keys, userId, isOwner, siteUrl, baseP
 											</td>
 										</tr>
 									))}
-									{!found.length && (
+									{!logs.length && (
 										<tr>
 											<td colSpan={6} className="text-muted-foreground px-3 py-6 text-center">
 												No fights match.
@@ -206,11 +198,31 @@ export default function MeterBoard({ logs, keys, userId, isOwner, siteUrl, baseP
 								</tbody>
 							</table>
 						</div>
+						<nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-3 text-sm">
+							{page > 1 && (
+								<Button asChild size="sm" variant="outline">
+									<Link href={meterPath(query, page - 1)} scroll={false}>
+										Previous
+									</Link>
+								</Button>
+							)}
+							<span>
+								Page {page} of {pages} <span className="text-muted-foreground">({count})</span>
+							</span>
+							{page < pages && (
+								<Button asChild size="sm" variant="outline">
+									<Link href={meterPath(query, page + 1)} scroll={false}>
+										Next
+									</Link>
+								</Button>
+							)}
+						</nav>
 					</CardContent>
 				)}
 			</Card>
 			<iframe
 				ref={frame}
+				onLoad={ping}
 				src={viewerSrc}
 				title="KR Meter log viewer"
 				// No allow-same-origin: the viewer runs in its own origin, away from the balance board's session.
@@ -222,7 +234,8 @@ export default function MeterBoard({ logs, keys, userId, isOwner, siteUrl, baseP
 }
 
 /** Make a connect link for the KR Meter app, and see or disconnect the meters already connected. */
-function Connect({ keys, siteUrl, now }: { keys: MeterKey[]; siteUrl: string; now: number }) {
+function Connect({ meter, siteUrl, now }: { meter: MyMeter; siteUrl: string; now: number }) {
+	const { keys, usage, storageLimit } = meter
 	const [link, setLink] = useState<string>()
 	const [error, setError] = useState<string>()
 	const [pending, start] = useTransition()
@@ -273,6 +286,7 @@ function Connect({ keys, siteUrl, now }: { keys: MeterKey[]; siteUrl: string; no
 					</Button>
 				)}
 				{error && <Notice kind="error">{error}</Notice>}
+				<StorageUse {...usage} limit={storageLimit} />
 				{keys.length > 0 && (
 					<ul className="divide-y rounded-md border text-sm">
 						{keys.map((key) => (

@@ -1,12 +1,26 @@
-import { gunzipSync } from "node:zlib"
 import { BalanceError } from "@/lib/balance/errors"
 
 export const METER_LIMITS = {
 	/** A long raid with ten heroes is about 10 MB as saved, about 1 MB packed. */
 	packedBytes: 20 * 1024 * 1024,
-	rawBytes: 150 * 1024 * 1024,
-	/** Fights shown on the Meter tab, newest first. */
-	listed: 500,
+	rawBytes: 30 * 1024 * 1024,
+	/**
+	 * Lists, objects and named values in a log. A 10 MB one has about 70,000. This is what keeps
+	 * reading a log under `readerMb`: when parsing itself runs out, Node can stop the whole server.
+	 */
+	rawParts: 1_000_000,
+	/** Logs read at the same time, and how many more may wait. The meter gives up after a minute. */
+	readers: 2,
+	waiting: 4,
+	/** How long reading one log may take, and how much memory (in MB). */
+	readMs: 15 * 1000,
+	readerMb: 512,
+	/** Packed logs one person can keep. */
+	storedBytes: 1024 * 1024 * 1024,
+	/** Fights on one page of the Meter tab. */
+	pageSize: 50,
+	searchChars: 100,
+	searchWords: 8,
 	/** How long a connect link works. */
 	codeMs: 10 * 60 * 1000,
 	keysPerPerson: 10,
@@ -43,47 +57,17 @@ export interface MeterKey {
 	lastUsedAt: number | null
 }
 
-const text = (value: unknown, max = 80) => (typeof value === "string" ? value.replace(/\p{C}/gu, "").slice(0, max) : "")
-const int = (value: unknown) => (Number.isFinite(value) ? Math.trunc(value as number) : 0)
-const realName = (name: string) => (/^CREATURE_NAME_/.test(name) ? "" : name)
-
-/** Unpack an upload, check that it is a KR Meter log, and take what the list shows. */
-export function readMeterLog(packed: Buffer): { summary: MeterSummary; rawSize: number } {
-	let raw: Buffer
-	try {
-		raw = gunzipSync(packed, { maxOutputLength: METER_LIMITS.rawBytes })
-	} catch {
-		throw new BalanceError("This isn't a packed KR Meter log, or it is too big.")
-	}
-	let log: Record<string, unknown>
-	try {
-		log = JSON.parse(raw.toString("utf8"))
-	} catch {
-		throw new BalanceError("This isn't a KR Meter log.")
-	}
-	if (!log || log.v !== 1 || !Array.isArray(log.hits) || !Array.isArray(log.units) || typeof log.date !== "string")
-		throw new BalanceError("This isn't a KR Meter log, or it comes from a meter this site doesn't know.")
-	const units = (log.units as Record<string, unknown>[]).filter((unit) => unit && typeof unit === "object")
-	const boss =
-		units.find((unit) => unit.boss && unit.team === 1) ??
-		units.filter((unit) => unit.team === 1).sort((a, b) => int(b.maxHp) - int(a.maxHp))[0]
-	const heroes = units
-		.filter((unit) => unit.team === 0 && int(unit.hero) > 0 && !unit.summoner)
-		.map((unit) => realName(text(unit.name, 40)))
-		.filter(Boolean)
-		.slice(0, 10)
-	return {
-		rawSize: raw.length,
-		summary: {
-			date: text(log.date, 30),
-			durationMs: int(log.endMs),
-			chapter: int(log.chapter),
-			dungeon: int(log.dungeon),
-			difficulty: int(log.difficulty),
-			end: text(log.end, 20),
-			boss: boss ? realName(text(boss.name, 60)) : "",
-			heroes,
-			app: text(log.app, 40),
-		},
+/**
+ * A refusal with its own HTTP status. The meter drops a fight that gets 400, forgets its key on
+ * 401, and tries again later on anything else.
+ */
+export class MeterError extends BalanceError {
+	constructor(
+		message: string,
+		readonly status: 401 | 503 | 507,
+	) {
+		super(message)
 	}
 }
+
+export const NOT_CONNECTED = "This meter isn't connected any more. Connect it again from the Meter tab."

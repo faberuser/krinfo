@@ -243,6 +243,10 @@ battle ends: **Connect KR Meter** makes a link to paste into the app's setup, wh
 that can only upload fights for that person, and **Disconnect** stops it. Everyone on the team can open the fights; the uploader and
 owners can delete them, and deleting is final.
 
+The tab lists 50 fights per page, newest first, and the search looks through all of them. Each person can store up to 1 GB of
+fights, counted packed. After that, new uploads are refused until they delete some; nothing is deleted automatically. One fight can be
+at most 30 MB unpacked.
+
 ### Discord posts
 
 [epis-bot](https://github.com/faberuser/epis-bot) can post new changes, change requests, approvals and server updates in a
@@ -267,8 +271,8 @@ Data is kept in `data/balance.sqlite3` (the `balance-data` volume in Docker; `BA
 in `data/backups` before each day's first change, and the last 14 are kept. They are on the same disk, so also copy them elsewhere.
 
 Uploads are in `data/images` (Data tab and comments), `data/files` (Tools tab) and `data/meter-logs` (Meter tab). The daily copies **don't include them**, so copy
-those folders too. Images and files that nothing uses any more are deleted after a day; fights stay until
-someone deletes them.
+those folders too. Images and files that nothing uses any more are deleted after a day. Fights
+are never deleted automatically: they stay until someone deletes them, up to 1 GB per person.
 
 Run its tests with `bun run test:balance`.
 
