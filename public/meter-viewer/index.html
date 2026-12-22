@@ -308,6 +308,9 @@ function cleanLog(v) {
   return v;
 }
 const secs = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+// Math.min/max of a list that grows with the fight: Math.max(...list) runs out of stack at around 120,000 values.
+const minOf = (list, m = Infinity) => { for (const v of list) m = Math.min(m, v); return m; };
+const maxOf = (list, m = -Infinity) => { for (const v of list) m = Math.max(m, v); return m; };
 
 function load(name, text) {
   const raw = cleanLog(JSON.parse(text));
@@ -349,8 +352,8 @@ function prepare(raw, file) {
     while (links.has(`${h.src}:${k}`) && n++ < 5) k = links.get(`${h.src}:${k}`);
     if (k !== h.skill) { h.via = h.skill; h.skill = k; }
   }
-  const t0 = Math.min(...[...hits.map(h => h.ms), ...raw.waves.map(w => w[0])].slice(0, 1e5), Infinity);
-  const tEnd = raw.endMs > 0 ? raw.endMs : Math.max(...hits.map(h => h.ms), t0);
+  const t0 = minOf(raw.waves.map(w => w[0]), minOf(hits.map(h => h.ms)));
+  const tEnd = raw.endMs > 0 ? raw.endMs : maxOf(hits.map(h => h.ms), t0);
   const dur = Math.max(1, tEnd - t0);
   // Which side is "us": the team of the player-controlled heroes (not AI) that dealt the most damage.
   const teamDmg = {};
@@ -1028,7 +1031,7 @@ function heroStats(f, u) {
   let phys = 0, mag = 0; for (const h of mine) { if (h.flags & 1) phys += h.dmg; else if (h.flags & 2) mag += h.dmg; }
   const m = mag > phys;
   const atks = mine.map(h => h.atk), last = atks[atks.length - 1];
-  const avg = atks.reduce((a, b) => a + b, 0) / atks.length, peak = Math.max(...atks), low = Math.min(...atks);
+  const avg = atks.reduce((a, b) => a + b, 0) / atks.length, peak = maxOf(atks), low = minOf(atks);
   const n = x => Math.round(x).toLocaleString('en-US');
   const cols = f.raw.sheetCols || [], pctOf = f.raw.sheetPct || [], sh = u.sheet || [];
   const val = c => { const i = cols.indexOf(c); if (i < 0 || sh[i] == null) return null; return (pctOf[i] || c === 'skilldmg') ? `${+(sh[i] / 10).toFixed(1)}%` : n(sh[i]); };
@@ -1341,7 +1344,7 @@ function drawAmps(f) {
 function ampChart(f, D, shown) {
   const W = 1000, H = 220, pad = 44, t0 = f.t0, t1 = D.t1;
   const all = shown.flatMap(L => L.pts.map(p => p[1]));
-  const maxY = Math.max(10, ...all), minY = Math.min(0, ...all);
+  const maxY = maxOf(all, 10), minY = minOf(all, 0);
   const x = t => pad + (W - pad - 10) * (t - t0) / Math.max(1, t1 - t0);
   const y = v => H - 18 - (H - 34) * (v - minY) / Math.max(1, maxY - minY);
   const step = L => { let d = ''; L.pts.forEach(([t, v], i) => { d += (i ? ` H${x(t).toFixed(1)} V${y(v).toFixed(1)}` : `M${x(t).toFixed(1)},${y(v).toFixed(1)}`); }); return d + ` H${x(t1).toFixed(1)}`; };
@@ -1470,7 +1473,7 @@ function drawWho(f) {
   // ATK lines and, under them, who was highest
   let atk = '';
   if (hasAtk) {
-    const all = D.heroes.flatMap(H => H.s.map(s => s.atk)).filter(v => v > 0), max = Math.max(...all), min = Math.min(...all);
+    const all = D.heroes.flatMap(H => H.s.map(s => s.atk)).filter(v => v > 0), max = maxOf(all), min = minOf(all);
     // log scale: a partner like Seves can have many times everyone else's ATK
     const y = v => 144 - 138 * Math.log(v / min) / Math.max(0.01, Math.log(max / min));
     const lines = D.heroes.map(H => {
@@ -1694,7 +1697,7 @@ function dpsChart(f, rows) {
     for (let i = 0; i < n; i++) { acc += buckets[i]; if (i >= k) acc -= buckets[i - k]; out.push(acc / (Math.min(i + 1, k) * step / 1000)); }
     return { r, out };
   });
-  const maxY = Math.max(1, ...series.flatMap(s => s.out));
+  const maxY = maxOf(series.flatMap(s => s.out), 1);
   const x = i => pad + (W - pad - 8) * i / Math.max(1, n - 1);
   const y = v => H - 18 - (H - 30) * v / maxY;
   const lines = series.map(s => `<polyline fill="none" stroke="${colorOf(f, s.r.u.uid)}" stroke-width="1.6" points="${s.out.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"/>`).join('');
@@ -1766,7 +1769,7 @@ function stackTrack(f, u) {
     pts.push([h.ms, n]); lastMs = h.ms;
   }
   if (!tr || !pts.some(p => p[1] > 0)) return null;   // older logs: no stack counts
-  return { ...tr, pts, peak: Math.max(...pts.map(p => p[1])), avg: pts.reduce((s, p) => s + p[1], 0) / pts.length };
+  return { ...tr, pts, peak: maxOf(pts.map(p => p[1])), avg: pts.reduce((s, p) => s + p[1], 0) / pts.length };
 }
 function timeline(f, u, rows) {
   const keep = new Set(rows.map(r => `${r.src?.uid}:${r.skill}`));
@@ -2078,14 +2081,18 @@ draw();
 // Hosted on another site (?assets=...) there is no KRMeter.exe to ask for logs.
 // A host site (krinfo's Meter tab) hands in a fight it fetched with its own sign-in: this page runs sandboxed,
 // without that site's origin, so it can't fetch it itself. Only from the page around this one.
+// It waits for 'krmeter-ready' first; 'krmeter-ping' asks for it again (the site may start listening after this page loaded).
+const tellHost = () => window.parent.postMessage({ type: 'krmeter-ready' }, '*');
 if (window.parent !== window) window.addEventListener('message', e => {
   const d = e.data;
+  if (e.source === window.parent && d && d.type === 'krmeter-ping') { tellHost(); return; }
   if (e.source !== window.parent || !d || d.type !== 'krmeter-log' || typeof d.text !== 'string' || typeof d.name !== 'string') return;
   const name = d.name.slice(0, 160);
   try { load(name, d.text); } catch (err) { alert(`${name}: ${err.message}`); return; }
   view = { page: 'fight', fight: name, mode: 'dealt', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, listQ: view.listQ, listPage: view.listPage };
   draw();
 });
+if (window.parent !== window) tellHost();
 (ASSETS ? Promise.resolve() : poll()).then(() => { if (SERVER.on) { document.querySelector('label.btn').hidden = true; setInterval(poll, 4000); setInterval(livePoll, 1000); livePoll(); } });
 </script>
 </body>
