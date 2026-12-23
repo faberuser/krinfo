@@ -1343,7 +1343,7 @@ function drawPage() {
   const f = fights.find(x => x.file === view.fight);
   if (!f) { view = { page: 'list', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, ownDmg: view.ownDmg }; return drawPage(); }
   const title = (f.boss?.name || `Dungeon ${f.raw.chapter}-${f.raw.dungeon}`) + (f.file === LIVE_NAME ? ' (live)' : '');
-  const by = f.by ? ` · uploaded by ${esc(f.by)}` : '';   // krinfo says who, for shared fights
+  const by = f.by ? ` · uploaded by ${esc(f.by)}` : ASSETS ? ' · local file, not from the uploaded fights' : '';   // krinfo says who, for shared fights
   if (f.stub) { crumb.innerHTML = `/ <b>${esc(title)}</b>${by}`; return openStub(f); }
   if (view.page === 'fight') { crumb.innerHTML = `/ <b>${esc(title)}</b>${by}`; return drawFight(f); }
   crumb.innerHTML = `/ ${esc(title)} / <b>${esc(f.units.get(view.uid)?.name || '?')}</b>${by}`;
@@ -1445,7 +1445,7 @@ function listInfo(f) {
   const heroes = party.filter(r => r.u.hero);
   const top = heroes[0] || party[0];
   const tags = fightTags(f);
-  const text = [f.boss?.name, ...tags.map(x => x[0]), ...party.map(r => r.u.name), f.raw.date, f.raw.result ? RESULTS[f.raw.result[0]][0] : f.raw.end].filter(Boolean).join(' ').toLowerCase();
+  const text = [f.by, f.boss?.name, ...tags.map(x => x[0]), ...party.map(r => r.u.name), f.raw.date, f.raw.result ? RESULTS[f.raw.result[0]][0] : f.raw.end].filter(Boolean).join(' ').toLowerCase();
   return f._li = { mp, heroes, total, top, tags, text };
 }
 // Fight numbers: the oldest saved fight is #1. Fights still being read count too (their file name starts with the date).
@@ -1470,9 +1470,9 @@ function drawList() {
   const saved = fights.filter(f => f.file !== LIVE_NAME);
   const ids = fightIds(saved);
   $main.innerHTML = `<div class="fl-top"><label class="fl-search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>
-      <input id="flq" placeholder="Search bosses, modes, heroes, dates, win" value="${esc(view.listQ || '')}"></label><span class="sp" style="flex:1"></span><span class="fl-selbar" id="flsel"></span><span class="muted" id="flcount"></span></div>
+      <input id="flq" placeholder="Search bosses, modes, heroes, dates, win${ASSETS ? ', uploaders' : ''}" value="${esc(view.listQ || '')}"></label><span class="sp" style="flex:1"></span><span class="fl-selbar" id="flsel"></span><span class="muted" id="flcount"></span></div>
     <div class="fl-wrap"><table class="fl${CAN_DELETE() ? ' sel' : ''}"><thead><tr>${CAN_DELETE() ? '<th class="ck"><input type="checkbox" id="flall" data-t="Select every fight on this page"></th>' : ''}<th style="width:56px">ID</th><th>Encounter</th><th>Team</th><th class="c-top" style="text-align:left">Top hero</th>
-      <th title="Party damage dealt">Performance</th><th title="Party damage per second">DPS</th><th>Duration</th><th>Date</th>${CAN_DELETE() ? '<th style="width:34px"></th>' : ''}</tr></thead><tbody id="flbody"></tbody></table></div>
+      <th title="Party damage dealt">Performance</th><th title="Party damage per second">DPS</th><th>Duration</th>${ASSETS ? '<th style="text-align:left;padding-left:24px">Uploaded by</th>' : ''}<th>Date</th>${CAN_DELETE() ? '<th style="width:34px"></th>' : ''}</tr></thead><tbody id="flbody"></tbody></table></div>
     <div class="fl-foot">Rows per page: <select id="flsize">${LIST_PAGE_SIZES.map(n => `<option${n === listSize() ? ' selected' : ''}>${n}</option>`).join('')}</select>
       <span id="flshow"></span><span class="sp"></span>
       <button data-pg="first" title="First page">|&lsaquo;</button><button data-pg="prev" title="Previous page">&lsaquo;</button><button data-pg="next" title="Next page">&rsaquo;</button><button data-pg="last" title="Last page">&rsaquo;|</button></div>`;
@@ -1496,8 +1496,8 @@ function drawList() {
         <td><div class="team">${li.heroes.map(r => `<span data-t="${esc(`${r.u.name}: ${fmt(r.dmg)} (${li.total ? (r.dmg / li.total * 100).toFixed(1) : 0}%)`)}">${heroIcon(r.u)}</span>`).join('')}</div></td>
         <td class="c-top" style="text-align:left"><div class="cell">${li.top ? `${heroIcon(li.top.u)}<span>${esc(li.top.u.name || '?')}</span>` : '<span class="dash">-</span>'}</div></td>
         <td>${fmt(li.total)}</td><td>${fmt(li.total / f.dur * 1000)}</td><td>${secs(f.dur)}</td>
-        <td class="muted">${live ? 'running' : esc(f.raw.date)}</td>${CAN_DELETE() ? `<td>${live ? '' : `<button class="fl-del" data-del="${esc(f.file)}" data-t="Delete this fight (it goes to the Recycle Bin)">🗑</button>`}</td>` : ''}</tr>`;
-    }).join('') || `<tr><td colspan="${CAN_DELETE() ? 10 : 8}" class="muted" style="text-align:center;height:60px">No fights match.</td></tr>`;
+        ${ASSETS ? `<td style="text-align:left;padding-left:24px">${f.by ? esc(f.by) : '<span class="muted" data-t="Opened from this computer, not from the uploaded fights">Local file</span>'}</td>` : ''}<td class="muted">${live ? 'running' : esc(f.raw.date)}</td>${CAN_DELETE() ? `<td>${live ? '' : `<button class="fl-del" data-del="${esc(f.file)}" data-t="Delete this fight (it goes to the Recycle Bin)">🗑</button>`}</td>` : ''}</tr>`;
+    }).join('') || `<tr><td colspan="${(CAN_DELETE() ? 10 : 8) + (ASSETS ? 1 : 0)}" class="muted" style="text-align:center;height:60px">No fights match.</td></tr>`;
     document.getElementById('flshow').innerHTML = match.length ? `Showing <b>${from + 1} - ${from + shown.length}</b> of <b>${match.length}</b>` : '';
     document.getElementById('flcount').textContent = q.length ? `${match.length} of ${fights.length} fights` : `${fights.length} fights`;
     if (SERVER.pending.length) document.getElementById('flcount').textContent += ` · reading ${SERVER.pending.length} more`;
@@ -2689,11 +2689,13 @@ function fileText(file) {
   if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot unpack .gz files');
   return new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text().catch(() => { throw new Error('not a valid .gz file'); });
 }
+let hostUploads = false;   // krinfo uploads what is opened here, for people who may
 async function openFiles(files) {
-  const bad = [];
-  for (const file of files) { try { load(file.name.replace(/\.gz$/i, ''), await fileText(file)); } catch (err) { bad.push(`${file.name}: ${err.message}`); } }
+  const bad = [], opened = [];
+  for (const file of files) { try { const name = file.name.replace(/\.gz$/i, ''); load(name, await fileText(file)); opened.push({ name, file }); } catch (err) { bad.push(`${file.name}: ${err.message}`); } }
   if (bad.length) alert('Could not read:\n' + bad.join('\n'));
   view = { page: 'list', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, ownDmg: view.ownDmg }; draw();
+  if (hostUploads && opened.length) window.parent.postMessage({ type: 'krmeter-opened', files: opened }, '*');
 }
 document.getElementById('file').onchange = e => { const files = [...e.target.files]; e.target.value = ''; openFiles(files); };
 document.addEventListener('dragover', e => { e.preventDefault(); document.getElementById('drop')?.classList.add('hot'); });
@@ -3013,6 +3015,12 @@ const tellHost = () => window.parent.postMessage({ type: 'krmeter-ready' }, '*')
 if (window.parent !== window) window.addEventListener('message', e => {
   const d = e.data;
   if (e.source === window.parent && d && d.type === 'krmeter-ping') { tellHost(); return; }
+  if (e.source === window.parent && d && d.type === 'krmeter-host') { hostUploads = d.upload === true; return; }
+  if (e.source === window.parent && d && d.type === 'krmeter-uploaded') {
+    const f = fights.find(f => f.file === d.name);
+    if (f && typeof d.by === 'string') { f.by = d.by.slice(0, 100); f._li = null; draw(); }
+    return;
+  }
   if (e.source !== window.parent || !d || d.type !== 'krmeter-log' || typeof d.text !== 'string' || typeof d.name !== 'string') return;
   const name = d.name.slice(0, 160);
   try { load(name, d.text); } catch (err) { alert(`${name}: ${err.message}`); return; }

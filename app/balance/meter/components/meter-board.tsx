@@ -8,6 +8,7 @@ import CopyButton from "@/app/balance/components/copy-button"
 import Notice from "@/app/balance/components/notice"
 import FightFilters from "@/app/balance/meter/components/fight-filters"
 import { meterPath } from "@/app/balance/meter/components/meter-path"
+import ShareLogs from "@/app/balance/meter/components/share-logs"
 import StorageUse from "@/app/balance/meter/components/storage-use"
 import { useViewer } from "@/app/balance/meter/components/use-viewer"
 import { Button } from "@/components/ui/button"
@@ -44,6 +45,7 @@ interface Props {
 	/** Null for viewers, who can't connect a meter. */
 	meter: MyMeter | null
 	userId: string
+	userName: string
 	isOwner: boolean
 	siteUrl: string
 	basePath: string
@@ -89,6 +91,7 @@ export default function MeterBoard({
 	choices,
 	meter,
 	userId,
+	userName,
 	isOwner,
 	siteUrl,
 	basePath,
@@ -241,7 +244,8 @@ export default function MeterBoard({
 					)}
 				</Card>
 			</TabsContent>
-			<TabsContent value="viewer" forceMount className="data-[state=inactive]:hidden">
+			<TabsContent value="viewer" forceMount className="space-y-3 data-[state=inactive]:hidden">
+				{meter && <ShareLogs frame={frame} basePath={basePath} userName={userName} />}
 				<iframe
 					ref={frame}
 					onLoad={ping}

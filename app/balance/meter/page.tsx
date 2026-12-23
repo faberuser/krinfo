@@ -45,6 +45,7 @@ export default async function MeterPage({ searchParams }: MeterPageProps) {
 						: null
 				}
 				userId={user.id}
+				userName={user.name}
 				isOwner={user.role === "owner"}
 				siteUrl={balanceConfig()!.siteUrl}
 				basePath={basePath}
