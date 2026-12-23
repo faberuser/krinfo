@@ -119,7 +119,7 @@ export default function MeterBoard({
 						<CardDescription>
 							{any
 								? "Everyone's fights, for everyone on the team. Open one to see it in the viewer. Fights stay until someone deletes them."
-								: `No fights yet. ${meter ? "Connect your KR Meter above and they" : "They"} show up here after each battle.`}
+								: `No fights yet.${meter ? " Connect your KR Meter above, then upload fights from its list." : ""}`}
 						</CardDescription>
 					</CardHeader>
 					{any && (
@@ -281,8 +281,9 @@ function Connect({ meter, siteUrl, now }: { meter: MyMeter; siteUrl: string; now
 					<h2>Your KR Meter</h2>
 				</CardTitle>
 				<CardDescription>
-					Connect the KR Meter app once and it uploads each fight here when the battle ends. The app gets a
-					key that can only upload fights for you; disconnect it here at any time.
+					Connect the KR Meter app once, then pick fights in its list and press Upload to share them here.
+					Nothing uploads by itself. The app gets a key that can only upload fights for you; disconnect it
+					here at any time.
 				</CardDescription>
 			</CardHeader>
 			<CardContent className="space-y-3">

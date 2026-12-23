@@ -26,7 +26,7 @@ export default async function MeterPage({ searchParams }: MeterPageProps) {
 			user={user}
 			active="/balance/meter"
 			title="Meter"
-			description="Fights recorded with KR Meter: damage per hero and skill, buffs, modifiers and a timeline. Connect your meter to upload them as you play, or open a log file."
+			description="Fights recorded with KR Meter: damage per hero and skill, buffs, modifiers and a timeline. Connect your meter to share the ones you pick, or open a log file."
 		>
 			<MeterBoard
 				logs={logs}
