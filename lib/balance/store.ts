@@ -7,6 +7,7 @@ import { deployedChanges, type DeployedPull } from "@/lib/balance/deployed"
 import { BalanceError, checkText } from "@/lib/balance/errors"
 import { LIMITS, TARGET_KINDS, targetKey, type ProposalEntry, type TargetKind } from "@/lib/balance/parse"
 import { canEdit, mayRelease, needsRelease, needsReview, voters } from "@/lib/balance/status"
+import { MeterStore } from "@/lib/balance/meter-store"
 import { ToolStore } from "@/lib/balance/tool-store"
 import {
 	ENVIRONMENTS,
@@ -160,6 +161,8 @@ export class BalanceStore {
 	readonly data: DataStore
 	/** The Tools tab: files for testing. */
 	readonly tools: ToolStore
+	/** The Meter tab: fights uploaded by the KR Meter app. */
+	readonly meter: MeterStore
 
 	constructor(
 		private readonly file: string,
@@ -184,6 +187,7 @@ export class BalanceStore {
 		this.data = new DataStore(this.db, path.join(uploads, "images"), board)
 		this.addColumn("data_images", "event_id", "INTEGER REFERENCES events(id)")
 		this.tools = new ToolStore(this.db, path.join(uploads, "files"), board)
+		this.meter = new MeterStore(this.db, path.join(uploads, "meter-logs"), board)
 	}
 
 	close() {
