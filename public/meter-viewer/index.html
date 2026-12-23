@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KR Meter</title>
 <style>
+html { color-scheme:dark; }
 :root { --bg:#16171b; --panel:#1f2026; --line:#2c2d35; --text:#e6e6ea; --dim:#8b8c96; --accent:#c8553d; --row:#24252c; }
 * { box-sizing: border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font:13px/1.4 system-ui, "Segoe UI", sans-serif; }
@@ -42,6 +43,19 @@ td .cell { position:relative; z-index:1; display:flex; align-items:center; gap:8
 .card h3 { margin:0 0 8px; font-size:13px; font-weight:600; }
 .meta { display:flex; gap:18px; flex-wrap:wrap; color:var(--dim); margin-bottom:12px; }
 .meta b { color:var(--text); font-weight:600; }
+select { background:#2b2c34; color:var(--text); border:1px solid #3a3b45; border-radius:6px; padding:3px 6px; font:inherit; font-size:12px; }
+:focus-visible { outline:2px solid #e8964f; outline-offset:1px; }
+tr:focus-visible { outline-offset:-2px; }
+#main tr.r:not([tabindex]) { cursor:default; }
+.tabs .push { margin-left:auto; }
+.tabs.sub { margin-top:-2px; padding-left:10px; border-left:2px solid var(--accent); }
+.tabs.sub button { padding:3px 9px; }
+/* wide tables scroll inside their own box; the first column stays in view */
+.tscroll, .bwrap { overflow-x:auto; }
+.tscroll > table > * > tr > :first-child, .bwrap > table > * > tr > :first-child { position:sticky; left:0; z-index:2; background:var(--bg); }
+td.src { white-space:normal; min-width:220px; padding-top:4px; padding-bottom:4px; text-align:left; }
+th.src { text-align:left; } .bscroll { overflow-x:auto; }
+@media (max-width:1150px) { .tscroll th, .tscroll td { padding-left:5px; padding-right:5px; } }
 svg text { fill:var(--dim); font-size:10px; }
 .legend { display:flex; gap:12px; flex-wrap:wrap; margin-top:6px; color:var(--dim); }
 .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
@@ -50,7 +64,6 @@ svg text { fill:var(--dim); font-size:10px; }
 .tlname { width:200px; flex:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tlrow { display:flex; align-items:center; gap:8px; }
 .tlrow .tl { flex:1; }
-.bwrap { overflow-x:auto; }
 .btab th.bh { text-align:center; padding:4px 2px; }
 .btab th.bh .ico { margin:auto; }
 .btab td.bc { text-align:center; padding:0 4px; min-width:46px; }
@@ -76,6 +89,7 @@ button:disabled { opacity:.45; cursor:default; }
 .sfoot { display:flex; align-items:center; gap:10px; margin-top:16px; padding-top:14px; border-top:1px solid var(--line); color:var(--dim); font-size:12px; }
 .sfoot .sp { flex:1; }
 .err { color:#ef8a7a; margin-top:10px; }
+.unrow { cursor:pointer; } .unrow input { margin:3px 2px 0; accent-color:var(--accent); flex:none; }
 .ico.face { object-fit:cover; }
 .bd { display:grid; grid-template-columns:minmax(260px, 340px) 1fr; gap:22px; align-items:center; }
 .bd svg { width:100%; max-width:320px; display:block; margin:auto; }
@@ -108,6 +122,7 @@ button:disabled { opacity:.45; cursor:default; }
 .idx td { padding:1px 10px 1px 0; }
 .bars { display:grid; gap:5px; margin:4px 0 8px; }
 .bar { display:grid; grid-template-columns:minmax(180px, 280px) 1fr 70px; align-items:center; gap:10px; }
+.bars.wide .bar { grid-template-columns:minmax(180px, 280px) 1fr 130px; }
 .bar .n { display:flex; align-items:center; gap:7px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .bar .n .ico { width:20px; height:20px; flex:none; }
 .bar .t { height:14px; background:#1d1e24; border-radius:3px; overflow:hidden; }
@@ -118,7 +133,7 @@ button:disabled { opacity:.45; cursor:default; }
 .fl-top { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
 .fl-search { flex:0 1 380px; display:flex; align-items:center; gap:8px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 10px; color:var(--dim); }
 .fl-search input { flex:1; background:none; border:0; outline:0; color:var(--text); font:inherit; }
-.fl-wrap { border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#1a1b20; }
+.fl-wrap { border:1px solid var(--line); border-radius:8px; overflow-x:auto; background:#1a1b20; }
 .fl td { height:52px; }
 .fl td:nth-child(2), .fl th:nth-child(2), .fl td:nth-child(3), .fl th:nth-child(3) { text-align:left; }
 .fl th { padding:10px 8px; }
@@ -136,16 +151,18 @@ button:disabled { opacity:.45; cursor:default; }
 .fl .fl-up { color:#7fd19b; font-size:12px; margin-left:3px; }
 .fl-selbar { display:flex; align-items:center; gap:8px; font-size:13px; }
 .fl-selbar button { background:var(--panel); border:1px solid var(--line); color:var(--text); border-radius:5px; padding:3px 9px; cursor:pointer; font:inherit; }
-.fl-selbar button.danger { background:#5a2328; border-color:#7a2e35; color:#ffd9dc; }
-.fl-selbar button.danger:hover { background:#6d2a30; }
+.fl-selbar button.danger, .sfoot button.danger { background:#5a2328; border-color:#7a2e35; color:#ffd9dc; }
+.fl-selbar button.danger:hover, .sfoot button.danger:hover:not(:disabled) { background:#6d2a30; }
 .fl .enc b { display:block; font-weight:600; margin-top:2px; }
 .fl .tag { display:inline-block; font-size:11px; padding:0 5px; border-radius:3px; background:#34353f; color:#cfd0d8; margin-right:4px; }
 .fl .tag.mode { background:#4b3f78; color:#d9d0ff; }
+.tag.win { background:#21402f; color:#8fdcab; } .tag.loss { background:#4a2323; color:#f0a097; }
 .fl .tag.end { background:#2b2c34; color:var(--dim); }
-.fl .team { display:flex; gap:2px; }
+.fl .team { display:flex; gap:2px; flex-wrap:wrap; min-width:112px; }
+@media (max-width:1000px) { .fl .c-top { display:none; } }
+@media (max-width:800px) { .fl td, .fl th { padding-left:4px; padding-right:4px; } }
 .fl .team .ico { width:26px; height:26px; }
 .fl-foot { display:flex; align-items:center; gap:10px; padding:10px 4px; color:var(--dim); }
-.fl-foot select { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:4px; padding:2px 4px; }
 .fl-foot b { color:var(--text); }
 .fl-foot .sp { flex:1; }
 .fl-foot button { min-width:30px; }
@@ -201,11 +218,16 @@ button:disabled { opacity:.45; cursor:default; }
 .bw .bt i { position:absolute; border-radius:3px; min-width:3px; }
 .bw .bt i:hover { outline:1px solid #fff; }
 .bw .vg { position:absolute; top:0; bottom:0; border-left:1px dashed #24252c; pointer-events:none; }
+.bgrid tr.old > td { opacity:.5; } .bgrid th, .bgrid td { padding:0 8px; } .bgrid .gn { text-align:left; padding:4px 6px; border-bottom:2px solid; font-size:12px; }
+.bgrid .gi { padding:5px 3px; text-align:center; } .bgrid .gi .ico { width:22px; height:22px; margin:auto; } .bwrap > .bgrid > * > tr > :first-child, .bwrap > .sets > * > tr > :first-child { background:var(--panel); } .bwrap > .bgrid > thead > tr:nth-child(2) > :first-child { position:static; }
+.bgrid td.g1, .bgrid th.g1 { border-left:1px solid var(--line); } .bgrid tbody td { height:32px; border-top:1px solid var(--line); }
+.bgrid td i { display:block; width:10px; height:10px; border-radius:50%; margin:auto; } .bgrid td.d { padding:0 3px; text-align:center; } .bgrid thead tr:first-child th:last-child, .bgrid td:last-child { width:100%; }
+.sets tr.on td { background:#ffffff0d; } .sets tbody tr { cursor:pointer; } .sets tbody tr:hover td { background:rgba(255,255,255,.03); }
+.bwn { font-size:11px; color:var(--dim); font-weight:400; }
 .bw .pin { position:absolute; top:0; bottom:0; border-left:1px solid #fff; pointer-events:none; z-index:2; }
 .bw .bx { position:relative; height:18px; color:var(--dim); font-size:11px; }
 .bw .bx span { position:absolute; transform:translateX(-50%); }
 .bw .bx span:first-child { transform:none; }
-.bwicons { display:flex; flex-wrap:wrap; gap:3px; } .bwicons .ico { width:22px; height:22px; }
 .tlleg { display:flex; flex-wrap:wrap; gap:4px 12px; margin-bottom:8px; }
 .tlleg span { display:inline-flex; align-items:center; gap:5px; cursor:pointer; user-select:none; }
 .tlleg span.off { opacity:.35; }
@@ -251,7 +273,7 @@ body.ov td .ico { width:18px; height:18px; }
   <button id="ovBtn" hidden title="A small window that stays on top of the game">Overlay</button>
   <button id="back" hidden>Back</button>
   <button id="setupBtn" hidden>Setup</button>
-  <label class="btn">Open logs<input type="file" id="file" accept=".json" multiple hidden></label>
+  <label class="btn">Open logs<input type="file" id="file" accept=".json,.gz" multiple hidden></label>
 </header>
 <main id="main"></main>
 <div id="tip"></div>
@@ -323,8 +345,28 @@ function load(name, text) {
   fights.sort((a, b) => b.raw.date.localeCompare(a.raw.date));
 }
 
+// An online fight that is put back to an earlier moment plays on from there. Logs up to plugin 0.1.24 can keep the rows from before
+// the jump as well, so the same hits are in them twice. Where the time jumps back, the rows from that moment on give way to the replay.
+function dropRewound(rows, at = 0) {
+  if (!Array.isArray(rows) || !rows.some((r, i) => i && r[at] < rows[i - 1][at])) return rows;
+  const out = [];
+  for (const r of rows) {
+    if (out.length && r[at] < out[out.length - 1][at]) while (out.length && out[out.length - 1][at] >= r[at]) out.pop();
+    out.push(r);
+  }
+  return out;
+}
+// Damage that a boss's own mechanic passes on to it (Velkazar's caskets, Xanadus's stones) and the game credits to the hero who hit
+// them. The game flags it as reflected; a hero's own reflect skills (hero x 100 ids, and items from 8,000,000 up) are not meant.
+const isPassedOn = h => !!(h.flags & F.reflected) && h.skill >= 100000 && h.skill < 8000000;
+// "Own damage only" leaves the passed-on hits out.
+const counted = h => !(view.ownDmg && h.pass);
+
 // Turn the raw log into per-unit, per-skill numbers.
 function prepare(raw, file) {
+  raw.hits = dropRewound(raw.hits); raw.casts = dropRewound(raw.casts); raw.samples = dropRewound(raw.samples);
+  if (raw.cc) raw.cc = dropRewound(raw.cc, Math.max(0, (raw.ccCols || []).indexOf('ms')));
+  for (const by of [raw.amps, raw.sheets]) for (const uid of Object.keys(by || {})) by[uid] = dropRewound(by[uid]);
   const units = new Map(raw.units.map(u => [u.uid, u]));
   // Logs from plugin 0.1.0 can miss a summon's owner (it acted before the game linked it). Fill in known summons.
   for (const u of raw.units) if (!u.summoner && KNOWN_SUMMONS[u.creature]) {
@@ -336,10 +378,19 @@ function prepare(raw, file) {
   const partner = u => u.summoner && Array.isArray(u.slots) && u.slots.some(x => x > 0);
   const top = uid => { let u = units.get(uid), n = 0; while (u && u.summoner && units.has(u.summoner) && !(partner(u) && !view.mergePartners) && n++ < 5) u = units.get(u.summoner); return u; };
   for (const u of raw.units) if (partner(u)) u.partnerOf = units.get(u.summoner)?.name || null;
-  const hits = raw.hits.map(h => ({ ms: h[0], src: h[1], tgt: h[2], skill: h[3], sub: h[4], op: h[5], dmg: h[6], flags: h[7], state: h[8] >= 0 ? raw.states[h[8]] : null, raw: h[9], hp: h[10], bs: h[11] ?? -1, ds: h[12] ?? -1, parts: h[13] && h[13].length ? h[13] : null, atk: h[14] ?? null }));
+  const hits = raw.hits.map(h => ({ ms: h[0], src: h[1], tgt: h[2], skill: h[3], sub: h[4], op: h[5], dmg: h[6], flags: h[7], state: h[8] >= 0 ? raw.states[h[8]] : null, raw: h[9], hp: h[10], bs: h[11] ?? -1, ds: h[12] ?? -1, parts: h[13] && h[13].length ? h[13] : null, atk: h[14] ?? null, pg: null, mparts: null, pass: false, noCrit: false }));
   // Plugin 0.1.24+: each damage modifier the game applied to the hit (mparts: [mlab index, ln(factor) x 1e6, stacks] ...).
   const mpCol = (raw.hitCols || []).indexOf('mparts');
   if (mpCol >= 0) raw.hits.forEach((h, i) => { const m = h[mpCol]; if (Array.isArray(m) && m.length) hits[i].mparts = m; });
+  // Plugin 0.1.30+ (partRule 2) writes each list of sources and of modifiers once: a hit has pg = [psets index, ln, ...] and mg = the msets
+  // index. They stay shared here too; partsOf() works out one hit's parts when they are asked for.
+  const pgCol = (raw.hitCols || []).indexOf('pg'), mgCol = (raw.hitCols || []).indexOf('mg'), msets = raw.msets || [];
+  if (pgCol >= 0 || mgCol >= 0) raw.hits.forEach((h, i) => {
+    const p = h[pgCol], m = msets[h[mgCol]];
+    if (Array.isArray(p) && p.length) hits[i].pg = p;
+    if (Array.isArray(m) && m.length) hits[i].mparts = m;
+  });
+  raw.hits = null;   // everything below works on hits: the raw rows need not stay in memory
   const mlabs = (raw.mlabs || []).map(m => ({ from: m[0], skill: aliasSkill(m[1]), op: m[2], type: m[3], holder: m[4] }));
   // Buffs on the attacker / debuffs on the target when the hit landed (plugin 0.1.5+).
   const buffs = (raw.buffs || []).map(b => ({ state: b[0], from: b[1], skill: aliasSkill(b[2]), positive: !!b[3], icon: b[4], stack: b[5] ?? 0 }));
@@ -352,8 +403,14 @@ function prepare(raw, file) {
     while (links.has(`${h.src}:${k}`) && n++ < 5) k = links.get(`${h.src}:${k}`);
     if (k !== h.skill) { h.via = h.skill; h.skill = k; }
   }
+  for (const h of hits) h.pass = isPassedOn(h);
+  // Crit rate counts the hits that can crit: not what a boss mechanic passes on, nor a DoT that never crits in this fight (some do, like Maya's Bleed).
+  const dotKey = h => h.state || h.skill, critDots = new Set();
+  for (const h of hits) if ((h.flags & F.dot) && (h.flags & F.crit)) critDots.add(dotKey(h));
+  for (const h of hits) h.noCrit = h.pass || !!(h.flags & F.dot) && !critDots.has(dotKey(h));
   const t0 = minOf(raw.waves.map(w => w[0]), minOf(hits.map(h => h.ms)));
-  const tEnd = raw.endMs > 0 ? raw.endMs : maxOf(hits.map(h => h.ms), t0);
+  // endMs is the end of the last wave that ended: a stage left (or still running) in a later wave goes on after it
+  const tEnd = Math.max(raw.endMs || 0, maxOf(hits.map(h => h.ms), t0));
   const dur = Math.max(1, tEnd - t0);
   // Which side is "us": the team of the player-controlled heroes (not AI) that dealt the most damage.
   const teamDmg = {};
@@ -365,13 +422,32 @@ function prepare(raw, file) {
   const enemies = raw.units.filter(u => u.team !== myTeam && !u.summoner);
   const boss = enemies.filter(u => u.boss).sort((a, b) => (taken[b.uid] || 0) - (taken[a.uid] || 0))[0]
     || enemies.sort((a, b) => (taken[b.uid] || 0) - (taken[a.uid] || 0))[0];
-  return { file, raw, units, top, hits, casts, t0, tEnd, dur, myTeam, boss, taken, buffs, bsets, hasBuffs: Array.isArray(raw.buffs), srcs: (raw.srcs || []).map(x => ({ from: x[0], skill: aliasSkill(x[1]), stat: x[2] })), hasParts: Array.isArray(raw.srcs), srcRule: raw.srcRule || 1, partStride: raw.partStride || 2, mlabs, hasMods: mpCol >= 0, mpStride: raw.mpartStride || 3 };
+  raw.result = resultOf(raw, hits, units, myTeam, boss);
+  return { file, raw, units, top, hits, casts, t0, tEnd, dur, myTeam, boss, taken, buffs, bsets, hasBuffs: Array.isArray(raw.buffs), srcs: (raw.srcs || []).map(x => ({ from: x[0], skill: aliasSkill(x[1]), stat: x[2] })), hasParts: Array.isArray(raw.srcs), srcRule: raw.srcRule || 1, psets: raw.psets || [], partStride: pgCol >= 0 ? 3 : raw.partStride || 2, mlabs, hasMods: (mpCol >= 0 || mgCol >= 0) && !(raw.partRule === 2 && !mlabs.length), mpStride: raw.mpartStride || 3,
+    hasPassed: hits.some(h => h.pass && top(h.src)?.team === myTeam) };
+}
+// A hit's parts: [source, ln share x 1e6, amount] ... (no amount before plugin 0.1.11), null when it has none. For a grouped log (pg) they are
+// worked out (in whole millionths, as older logs have them)
+// into one array that the next call uses again, so read them at once and don't keep them.
+const PARTS = [];
+function partsOf(f, h) {
+  if (!h.pg) return h.parts;
+  let n = 0;
+  for (let g = 0; g + 1 < h.pg.length; g += 2) {
+    const set = f.psets[h.pg[g]], ln = h.pg[g + 1]; if (!set) continue;
+    let sum = 0; for (let i = 1; i < set.length; i += 2) sum += set[i];
+    for (let i = 0; i + 1 < set.length; i += 2) { PARTS[n++] = set[i]; PARTS[n++] = Math.round(sum ? ln * set[i + 1] / sum : ln / (set.length / 2)); PARTS[n++] = set[i + 1]; }
+  }
+  PARTS.length = n;
+  return n ? PARTS : null;
 }
 
 // Hidden skills have no name in the game's text tables (SKILL_NAME_<id>): name them by slot, by a
 // short list of known ones, or by their id range.
 const KNOWN_SKILLS = {
   // Velkazar raid: Executioner's Caskets pass part of every hit they take on to Velkazar (PropagateDamage); the game credits it to the hero
+  // Xanadus: every hit on an Abyssal Curse or Soul Stone passes 27% of its damage on to him (checked on 23,042 hits)
+  550346: 'Abyssal Stones: shared DMG to boss',
   880175: 'Executioner\'s Casket: shared DMG to boss (groggy caskets)', 880161: 'Executioner\'s Casket: shared DMG to boss', 880154: 'Executioner\'s Casket: shared DMG to boss',
   4014: 'Final Crash: crit bonus (30% extra hit)',
   // Shea S4 Trance (6640): 6644 is triggered on each skill use, the buff lasts 12 s; 6648 is the same buff without the condition
@@ -458,21 +534,49 @@ function slotOf(u, idx) {
 // A skill the player (or auto) uses: auto attack, S1-S3, soul weapon. Everything else that fires (the S4
 // passive, perks, extra hits, gear and artifact effects) is a proc: the game triggers it on its own.
 const isCastSlot = sl => ['A', 'S1', 'S2', 'S3', 'SW'].includes(sl);
+const critRate = r => pct(r.crits / r.critHits * 100);   // no hit that can crit: a dash
+const CRIT_TIP = 'Crit rate: crits / hits that can crit. Left out: damage that a boss mechanic passes on, and DoTs that never crit in this fight';
+// The switch between all damage and own damage, on fights where a boss mechanic passes damage on.
+const PASS_TIP = 'Damage to caskets or stones that the boss\'s own mechanic passes on to the boss. The game credits it to the hero who hit them';
+const ownToggle = f => f.hasPassed ? `<span class="seg"><button data-own="0" class="${view.ownDmg ? '' : 'on'}" title="Everything the game credits to the hero">All damage</button><button data-own="1" class="${view.ownDmg ? 'on' : ''}" title="Without the damage that a boss mechanic passes on">Own damage only</button></span>` : '';
+const wireOwn = () => $main.querySelectorAll('[data-own]').forEach(bt => bt.onclick = () => { view.ownDmg = bt.dataset.own === '1'; draw(); });
 function stateLabel(s) { return s.replace(/([a-z])([A-Z])/g, '$1 $2'); }
 
 // Per-unit totals for one side ('dealt' by owners on a team, or 'taken' by units on a team).
-function groupUnits(f, team, mode) {
+// Kept on the fight: one draw asks for the same totals many times (colours, chart, legend).
+// all: count every hit even when the page shows own damage only (the fight list, hero colours).
+function groupUnits(f, team, mode, all) {
+  const own = !all && !!view.ownDmg && mode === 'dealt';
+  const memo = f._gu || (f._gu = new Map()), id = `${team}|${mode}|${!!view.mergePartners}|${own}`;
+  let out = memo.get(id);
+  if (!out) memo.set(id, out = sumUnits(f, team, mode, own));
+  return out.slice();
+}
+function sumUnits(f, team, mode, own) {
   const rows = new Map();
   for (const h of f.hits) {
     const key = mode === 'dealt' ? f.top(h.src) : f.units.get(h.tgt);
     if (!key || key.team !== team) continue;
     let r = rows.get(key.uid);
-    if (!r) rows.set(key.uid, r = { u: key, dmg: 0, hits: 0, crits: 0, max: 0, list: [] });
+    if (!r) rows.set(key.uid, r = { u: key, dmg: 0, passed: 0, hits: 0, crits: 0, critHits: 0, max: 0, list: [] });
+    if (h.pass && mode === 'dealt') { r.passed += h.dmg; if (own) continue; }
     r.list.push(h);
-    r.dmg += h.dmg; r.hits++; if (h.flags & F.crit) r.crits++; if (h.dmg > r.max) r.max = h.dmg;
+    r.dmg += h.dmg; r.hits++; if (!h.noCrit) { r.critHits++; if (h.flags & F.crit) r.crits++; } if (h.dmg > r.max) r.max = h.dmg;
   }
-  for (const r of rows.values()) r.casts = f.casts.filter(c => f.top(c.uid)?.uid === r.u.uid && isCastSlot(slotOf(f.units.get(c.uid), c.skill))).length;
+  const casts = castTotals(f);
+  for (const r of rows.values()) r.casts = casts.get(r.u.uid) || 0;
   return [...rows.values()].sort((a, b) => b.dmg - a.dmg);
+}
+// Skills each hero used (auto attack, S1-S3, soul weapon), whether or not they did damage.
+function castTotals(f) {
+  const out = new Map(), used = new Map();
+  for (const c of f.casts) {
+    const k = c.uid + ':' + c.skill;
+    let ok = used.get(k);
+    if (ok === undefined) used.set(k, ok = isCastSlot(slotOf(f.units.get(c.uid), c.skill)));
+    if (ok) { const o = f.top(c.uid)?.uid; out.set(o, (out.get(o) || 0) + 1); }
+  }
+  return out;
 }
 
 // Per-skill rows for one hero, summons folded in and DoTs split out by debuff.
@@ -483,7 +587,7 @@ function groupSkills(f, owner) {
   for (const c of f.casts) if (f.top(c.uid)?.uid === owner.uid) castCount.set(castKey(c), (castCount.get(castKey(c)) || 0) + 1);
   for (const h of f.hits) {
     const src = f.units.get(h.src);
-    if (!src || f.top(h.src)?.uid !== owner.uid) continue;
+    if (!src || f.top(h.src)?.uid !== owner.uid || !counted(h)) continue;
     const dot = (h.flags & F.dot) && h.state;
     const key = dot ? `dot:${h.state}` : `${h.src === owner.uid ? 'own' : 'sum' + src.creature}:${h.skill}`;
     let r = rows.get(key);
@@ -494,19 +598,19 @@ function groupSkills(f, owner) {
         name: dot ? stateLabel(h.state) : prefix + skillName(f, h.skill, src),
         slot: dot ? 'DoT' : slotOf(src, h.skill),
         casts: dot ? null : (castCount.get(`${h.src}:${h.skill}`) || 0),
-        dmg: 0, hits: 0, crits: 0, max: 0, list: []
+        dmg: 0, hits: 0, crits: 0, critHits: 0, max: 0, pass: h.pass, list: []
       };
       rows.set(key, r);
     }
     r.list.push(h);
-    r.dmg += h.dmg; r.hits++; if (h.flags & F.crit) r.crits++; if (h.dmg > r.max) r.max = h.dmg;
+    r.dmg += h.dmg; r.hits++; if (!h.noCrit) { r.critHits++; if (h.flags & F.crit) r.crits++; } if (h.dmg > r.max) r.max = h.dmg;
   }
   // skills cast that never hit (buffs, dashes) still show, with 0 damage
   for (const [k, n] of castCount) {
     const [uid, skill] = k.split(':').map(Number);
     const src = f.units.get(uid);
     const key = `${uid === owner.uid ? 'own' : 'sum' + src?.creature}:${skill}`;
-    if (!rows.has(key)) rows.set(key, { key, skill, src, name: (uid === owner.uid ? '' : `${src?.name || 'Summon'} · `) + skillName(f, skill, src), slot: slotOf(src, skill), casts: n, dmg: 0, hits: 0, crits: 0, max: 0 });
+    if (!rows.has(key)) rows.set(key, { key, skill, src, name: (uid === owner.uid ? '' : `${src?.name || 'Summon'} · `) + skillName(f, skill, src), slot: slotOf(src, skill), casts: n, dmg: 0, hits: 0, crits: 0, critHits: 0, max: 0 });
   }
   // summons have no slots: their attacks stay casts
   for (const r of rows.values()) if (!r.dot && r.src?.slots && !isCastSlot(r.slot)) { r.procs = r.casts; r.casts = null; }
@@ -546,10 +650,9 @@ function buffName(f, c) {
   return `${stateLabel(String(c.b.state))}\n${owner?.name || 'Unknown'}${skill ? ' · ' + skill : ''}`;
 }
 function buffIcon(f, c) {
-  const letter = slotIcon(String(c.b.state || '?').replace(/[^A-Za-z]/g, '').slice(0, 2) || '?', c.b.positive ? '#2f6b4a' : '#7a3d3d');
-  const file = c.b.icon || (c.b.skill ? `${c.b.skill}.png` : null);
-  if (!SERVER.on || !file) return letter;
-  return `<img class="ico" src="icons/${encodeURIComponent(file)}" alt="" onerror="this.outerHTML=this.dataset.b" data-b="${esc(letter)}">`;
+  const skill = c.b.skill, name = String(c.b.state || '').replace(/[^A-Za-z]/g, '') || (skill ? skillName(f, skill, f.units.get(c.b.from)) : '').replace(/[^A-Za-z]/g, '');
+  const letter = slotIcon(name.slice(0, 2) || '?', c.b.positive ? '#2f6b4a' : '#7a3d3d');
+  return iconChain([SERVER.on && c.b.icon ? `icons/${encodeURIComponent(c.b.icon)}` : '', SERVER.on && skill ? `icons/${skill}.png` : '', ...(skill ? originIcons(f, skill, c.b.from) : [])], letter);
 }
 function buffTable(f, rows, kind, owner, label) {
   if (!f.hasBuffs) return '<p class="muted">This fight was logged before buffs were recorded (plugin 0.1.5 and later record them).</p>';
@@ -578,10 +681,40 @@ function gameText(s) {
   return out + '</span>'.repeat(open);
 }
 function plainIcon(skill, label, color) {
-  const badge = slotIcon(label, color || '#3a3b45');
-  if (!SERVER.on || !skill) return badge;
-  return `<img class="ico" src="icons/${skill}.png" alt="" onerror="this.outerHTML=this.dataset.b" data-b="${esc(badge)}">`;
+  return iconChain(SERVER.on && skill ? [`icons/${skill}.png`] : [], slotIcon(label, color || '#3a3b45'));
 }
+// An image that tries each address in turn, then shows the badge. Addresses that failed once are not asked for again.
+const NO_ICON = new Set(['icons/s_None.png']);
+function iconChain(urls, badge) {
+  const list = [...new Set(urls)].filter(u => u && !NO_ICON.has(u));
+  if (!list.length) return badge;
+  return `<img class="ico" src="${esc(list[0])}" alt="" onerror="iconNext(this)" data-n="${esc(list.slice(1).join('|'))}" data-b="${esc(badge)}">`;
+}
+function iconNext(img) {
+  NO_ICON.add(img.getAttribute('src'));
+  const rest = img.dataset.n.split('|').filter(u => u && !NO_ICON.has(u));
+  if (!rest.length) { img.outerHTML = img.dataset.b; return; }
+  img.dataset.n = rest.slice(1).join('|'); img.src = rest[0];
+}
+// Hidden effects have no icon of their own: use the item (artifact, unique weapon, treasure) or skill they come from, else the hero's face.
+function originIcons(f, skill, from) {
+  const src = f.units.get(from), u = f.top(from) || src;
+  if (!u || !u.hero) return [];
+  const name = SOURCE_NAMES[skill] || skillName(f, skill, src), out = [];
+  const m = /\((S[1-4])\b/.exec(name), slot = m ? m[1] : /\bSW\b|^Soul weapon/i.test(name) ? 'SW' : '';
+  if (ASSETS) { if (slot) out.push(assetSkill({ src: u, slot })); out.push(assetFace(u.name)); return out; }
+  if (!SERVER.on) return out;
+  const item = s => (u.gear || []).find(g => g[0] === s)?.[1], ut = /\bUT([1-4])\b/.exec(name);
+  if (isArtifact(skill) && item(5)) out.push(`icons/i_${item(5)}.png`);
+  if (ut) out.push(`icons/i_10${ut[1]}${String(u.hero).padStart(3, '0')}.png`);
+  if (/\bUW\b|^Unique Weapon/.test(name) && item(1)) out.push(`icons/i_${item(1)}.png`);
+  const at = slot && u.slots?.[['A', 'S1', 'S2', 'S3', 'S4', 'S5', 'SW'].indexOf(slot)];
+  if (at) out.push(`icons/${at}.png`);
+  if (skill >= 1000 && skill < 100000 && skill % 100 >= 10) out.push(`icons/${skill - skill % 10}.png`);   // a part of a skill: hero x 100 + skill x 10 + part
+  if (u.icon) out.push(`icons/${encodeURIComponent(u.icon)}`);
+  return out;
+}
+const sourceIcon = (f, skill, from) => iconChain([SERVER.on && skill ? `icons/${skill}.png` : '', ...originIcons(f, skill, from)], slotIcon('•', '#3a3b45'));
 // u.perks: (tier, position, perk skill) triples of the hero's active perk page.
 function perksOf(u) {
   const p = u?.perks || [], out = [];
@@ -631,16 +764,17 @@ function breakdown(f, owner, by, perBuff) {
   const K = f.partStride, hasAmt = K >= 3;
   const add = (m, k, mk, w) => { if (!m.has(k)) m.set(k, mk()); m.get(k).w += w; };
   for (const h of f.hits) {
-    if (f.top(h.src)?.uid !== owner.uid) continue;
+    if (f.top(h.src)?.uid !== owner.uid || !counted(h)) continue;
     total += h.dmg;
-    if (!h.parts) { own += h.dmg; continue; }
+    const P = partsOf(f, h);
+    if (!P) { own += h.dmg; continue; }
     covered += h.dmg;
     const hg = new Map(); let L = 0;
-    for (let i = 0; i < h.parts.length; i += K) {
-      if (skip[h.parts[i]]) continue;
-      const s = f.srcs[h.parts[i]]; if (!s) continue;
+    for (let i = 0; i < P.length; i += K) {
+      if (skip[P[i]]) continue;
+      const s = f.srcs[P[i]]; if (!s) continue;
       if (view.noArt && isArtifact(s.skill)) continue;
-      const w = h.parts[i + 1] / 1e6; L += w;
+      const w = P[i + 1] / 1e6; L += w;
       const key = by === 'source' ? `${s.skill}` : s.stat;
       const giver = f.top(s.from)?.uid ?? s.from;
       const lk = by === 'source' ? `${giver}` : `${giver}|${s.skill}`;
@@ -648,7 +782,7 @@ function breakdown(f, owner, by, perBuff) {
       const g = hg.get(key);
       add(g.lines, lk, () => ({ w: 0, giver, skill: s.skill, from: s.from, stats: new Map() }), w);
       add(g.lines.get(lk).stats, s.stat, () => ({ w: 0, a: 0 }), w);
-      if (hasAmt) g.lines.get(lk).stats.get(s.stat).a += h.parts[i + 2];
+      if (hasAmt) g.lines.get(lk).stats.get(s.stat).a += P[i + 2];
     }
     const extra = h.dmg * (1 - Math.exp(-L));
     own += h.dmg - extra;
@@ -708,14 +842,16 @@ function drawBreakdown(f, u) {
   const list = [...B.groups.values()].sort((a, b) => b.v - a.v);
   const nameOf = g => by === 'source' ? srcName(f, g.s.skill, g.s.from) : g.key;
   const pct = v => +(v / B.total * 100).toFixed(1) + '%';
+  // colour = the hero who gave most of it, as on the fight page; grey when nobody on the team did
+  const giverOf = g => { const ln = [...g.lines.values()].sort((a, b) => b.v - a.v)[0], w = ln && f.top(ln.giver); return w && w.hero && w.team === f.myTeam ? w : null; };
   let top;
   if (mode === 'buff') {
     // each source on its own: how much this hero's damage drops without it (these overlap, so they don't add up)
     const max = list.length ? list[0].v : 1;
-    top = `<div class="bars">${list.slice(0, 20).map((g, i) => `<div class="bar"${by === 'source' ? ` data-k="${skillTip(f, f.units.get(g.s.from), g.s.skill)}"` : ''}>
-        <span class="n">${by === 'source' ? plainIcon(g.s.skill, '•') : ''}${esc(nameOf(g))}</span>
-        <span class="t"><i style="width:${(g.v / max * 100).toFixed(1)}%;background:${BD_COLORS[i % BD_COLORS.length]}"></i></span>
-        <span class="v">−${pct(g.v)}</span></div>`).join('')}</div>
+    top = `<div class="bars">${list.slice(0, 20).map(g => `<div class="bar"${by === 'source' ? ` data-k="${skillTip(f, f.units.get(g.s.from), g.s.skill)}"` : ''}>
+        <span class="n">${by === 'source' ? sourceIcon(f, g.s.skill, g.s.from) : ''}${esc(nameOf(g))}</span>
+        <span class="t"><i style="width:${(g.v / max * 100).toFixed(1)}%;background:${by === 'source' ? giverColor(f, giverOf(g)) : '#5b6ad8'}"></i></span>
+        <span class="v">−${pct(g.v)}</span></div>`).join('')}</div>${by === 'source' ? giverLegend(f, list.slice(0, 20).map(giverOf)) : ''}
       <p class="muted">Each bar: how much less damage this hero would have done without that one ${by === 'source' ? 'source' : 'kind of bonus'}, everything else kept. Bonuses multiply each other, so the bars overlap and add up to more than 100%.</p>`;
   } else {
     const MAXSEG = 13;
@@ -729,10 +865,10 @@ function drawBreakdown(f, u) {
   }
   const sign = mode === 'buff' ? '−' : '';
   const cards = list.map(g => {
-    const head = by === 'source' ? `${plainIcon(g.s.skill, '•')}<span>${esc(nameOf(g))}</span>` : `<span>${esc(g.key)}</span>`;
+    const head = by === 'source' ? `${sourceIcon(f, g.s.skill, g.s.from)}<span>${esc(nameOf(g))}</span>` : `<span>${esc(g.key)}</span>`;
     const lines = [...g.lines.values()].sort((a, b) => b.v - a.v).map(ln => {
       const giver = f.units.get(ln.giver);
-      const who = by === 'source' ? `${heroIcon(giver)}<span>${esc(giver?.name || 'Unknown')}</span>` : `${plainIcon(ln.skill, '•')}<span>${esc(srcName(f, ln.skill, ln.from))}</span> <span class="muted" style="font-weight:400">· ${esc(giver?.name || '?')}</span>`;
+      const who = by === 'source' ? `${heroIcon(giver)}<span>${esc(giver?.name || 'Unknown')}</span>` : `${sourceIcon(f, ln.skill, ln.from)}<span>${esc(srcName(f, ln.skill, ln.from))}</span> <span class="muted" style="font-weight:400">· ${esc(giver?.name || '?')}</span>`;
       const stats = by === 'source' ? [...ln.stats.entries()].sort((a, b) => b[1].v - a[1].v).map(([k, e]) => `<div class="l">${esc(k)}${e.n ? ` <b>${statAmount(k, e.a / e.n)}</b>` : ''} <span class="muted">${sign}${pct(e.v)}</span></div>`).join('') : '';
       return `<div class="w">${who}<span class="muted" style="margin-left:auto;font-weight:400">${sign}${fmt(ln.v)}</span></div>${stats}`;
     }).join('');
@@ -752,41 +888,60 @@ function drawBreakdown(f, u) {
 // its sources added to each teammate. perBuff: dmg x (1 - e^-W) of all of the giver's sources in a hit (the damage
 // lost without that hero's help); otherwise the exact split, the giver's share of the hit's buffed part.
 function support(f, perBuff) {
+  const memo = f._sup || (f._sup = new Map()), id = `${perBuff}|${!!view.noArt}|${!!view.mergePartners}|${!!view.ownDmg}`;
+  let out = memo.get(id);
+  if (!out) memo.set(id, out = sumSupport(f, perBuff));
+  return out;
+}
+function sumSupport(f, perBuff) {
   const states = new Set(f.buffs.map(b => b.from + '|' + b.skill));
   const K = f.partStride, hasAmt = K >= 3;
   const G = new Map(), recvTotal = new Map(); let teamTotal = 0;
-  const giverOf = s => { const g = f.top(s.from); return g && g.team === f.myTeam ? g : null; };
+  // Everything about a source that doesn't depend on the hit is looked up once: its giver and its (giver, skill, stat) line.
+  const givers = [], giverIx = new Map(), lines = [], lineIx = new Map();
+  const src = f.srcs.map(s => {
+    const g = f.top(s.from);
+    if (!g || g.team !== f.myTeam) return { gi: -1, skip: !!view.noArt && isArtifact(s.skill) };
+    if (!giverIx.has(g.uid)) { giverIx.set(g.uid, givers.length); givers.push(g.uid); }
+    const k = `${g.uid}|${s.skill}|${s.stat}`;
+    if (!lineIx.has(k)) { lineIx.set(k, lines.length); lines.push({ g: g.uid, skill: s.skill, stat: s.stat, from: s.from, out: null }); }
+    return { gi: giverIx.get(g.uid), g: g.uid, li: lineIx.get(k), from: s.from, gear: !states.has(s.from + '|' + s.skill), skip: !!view.noArt && isArtifact(s.skill) };
+  });
+  const wG = new Float64Array(givers.length), wL = new Float64Array(lines.length), aL = new Float64Array(lines.length);
+  const onG = new Uint8Array(givers.length), onL = new Uint8Array(lines.length);
   for (const h of f.hits) {
     const recv = f.top(h.src);
-    if (!recv || recv.team !== f.myTeam) continue;
-    teamTotal += h.dmg; recvTotal.set(recv.uid, (recvTotal.get(recv.uid) || 0) + h.dmg);
-    if (!h.parts) continue;
-    let L = 0; const byG = new Map(), byK = new Map();
-    for (let i = 0; i < h.parts.length; i += K) {
-      const s = f.srcs[h.parts[i]]; if (!s) continue;
-      const g = giverOf(s);
-      if (g && g.uid === recv.uid && !states.has(s.from + '|' + s.skill)) continue;  // the hero's own gear options
-      if (view.noArt && isArtifact(s.skill)) continue;
-      const w = h.parts[i + 1] / 1e6; L += w;
-      if (!g) continue;
-      byG.set(g.uid, (byG.get(g.uid) || 0) + w);
-      const k = `${g.uid}|${s.skill}|${s.stat}`;
-      if (!byK.has(k)) byK.set(k, { g: g.uid, skill: s.skill, from: s.from, stat: s.stat, w: 0, a: 0 });
-      const e = byK.get(k); e.w += w; if (hasAmt) e.a += h.parts[i + 2];
+    if (!recv || recv.team !== f.myTeam || !counted(h)) continue;
+    const me = recv.uid;
+    teamTotal += h.dmg; recvTotal.set(me, (recvTotal.get(me) || 0) + h.dmg);
+    const P = partsOf(f, h); if (!P) continue;
+    let L = 0; const tG = [], tL = [];
+    for (let i = 0; i < P.length; i += K) {
+      const s = src[P[i]];
+      if (!s || s.skip || (s.gi >= 0 && s.g === me && s.gear)) continue;  // gear: the hero's own gear options
+      const w = P[i + 1] / 1e6; L += w;
+      if (s.gi < 0) continue;
+      if (!onG[s.gi]) { onG[s.gi] = 1; wG[s.gi] = 0; tG.push(s.gi); }
+      wG[s.gi] += w;
+      if (!onL[s.li]) { onL[s.li] = 1; wL[s.li] = aL[s.li] = 0; tL.push(s.li); if (!lines[s.li].out) lines[s.li].from = s.from; }
+      wL[s.li] += w; if (hasAmt) aL[s.li] += P[i + 2];
     }
+    for (const g of tG) onG[g] = 0;
+    for (const l of tL) onL[l] = 0;
     if (!(L > 0)) continue;
     const extra = h.dmg * (1 - Math.exp(-L));
     const val = w => perBuff ? h.dmg * (1 - Math.exp(-w)) : extra * w / L;
-    for (const [gu, w] of byG) {
-      if (!G.has(gu)) G.set(gu, { uid: gu, others: 0, self: 0, recv: new Map(), src: new Map() });
-      const E = G.get(gu), v = val(w);
-      if (gu === recv.uid) E.self += v; else E.others += v;
-      E.recv.set(recv.uid, (E.recv.get(recv.uid) || 0) + v);
+    for (const gi of tG) {
+      const gu = givers[gi];
+      let E = G.get(gu); if (!E) G.set(gu, E = { uid: gu, others: 0, self: 0, recv: new Map(), src: new Map() });
+      const v = val(wG[gi]);
+      if (gu === me) E.self += v; else E.others += v;
+      E.recv.set(me, (E.recv.get(me) || 0) + v);
     }
-    for (const [k, e] of byK) {
-      const E = G.get(e.g), key = `${e.skill}|${e.stat}`;
-      if (!E.src.has(key)) E.src.set(key, { skill: e.skill, from: e.from, stat: e.stat, v: 0, a: 0, n: 0, recv: new Set() });
-      const S = E.src.get(key); S.v += val(e.w); if (hasAmt) { S.a += e.a; S.n++; } S.recv.add(recv.uid);
+    for (const li of tL) {
+      const e = lines[li];
+      if (!e.out) G.get(e.g).src.set(`${e.skill}|${e.stat}`, e.out = { skill: e.skill, from: e.from, stat: e.stat, v: 0, a: 0, n: 0, recv: new Set() });
+      e.out.v += val(wL[li]); if (hasAmt) { e.out.a += aL[li]; e.out.n++; } e.out.recv.add(me);
     }
   }
   return { G, teamTotal, recvTotal, hasAmt };
@@ -813,11 +968,11 @@ function drawSupportTable(f) {
     for (const x of e.src.values()) if (x.recv.size > 1 || !x.recv.has(e.uid)) { const nm = srcName(f, x.skill, x.from); bySk.set(nm, { x, v: (bySk.get(nm)?.v || 0) + x.v }); }
     const top = [...bySk.values()].sort((a, b) => b.v - a.v).slice(0, 3).map(({ x }) => esc(srcName(f, x.skill, x.from))).join(', ');
     return `<tr class="r" data-uid="${e.uid}"><td><span class="bar" style="width:${e.others / max * 100}%;background:#5b6ad8"></span><div class="cell">${heroIcon(u)}<span>${esc(u.name)}</span></div></td>
-      <td>${fmt(e.others)}</td><td>${+(e.others / S.teamTotal * 100).toFixed(1)}%</td><td>${fmt(e.self)}</td><td class="muted" style="text-align:left">${top}</td></tr>`;
+      <td>${fmt(e.others)}</td><td>${+(e.others / S.teamTotal * 100).toFixed(1)}%</td><td>${fmt(e.self)}</td><td class="muted src">${top}</td></tr>`;
   }).join('');
   return `<div class="tabs" style="align-items:center"><span class="muted">${supportNote(mode)}</span><span style="margin-left:auto">${bdModeTabs(mode)}</span></div>
-    <table><thead><tr><th>Hero</th><th title="Damage this hero's buffs, debuffs and auras added to the other heroes">Added to team</th><th title="Share of the team's damage">Team %</th>
-    <th title="What its self buffs added to its own damage">Self</th><th style="text-align:left">Biggest sources</th></tr></thead><tbody>${body}</tbody></table>`;
+    <div class="tscroll"><table><thead><tr><th>Hero</th><th title="Damage this hero's buffs, debuffs and auras added to the other heroes">Added to team</th><th title="Share of the team's damage">Team %</th>
+    <th title="What its self buffs added to its own damage">Self</th><th style="text-align:left">Biggest sources</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 // Hero page: who this hero helped, and with what.
 function drawSupportHero(f, u) {
@@ -826,16 +981,16 @@ function drawSupportHero(f, u) {
   if (!E) return `<div class="tabs" style="align-items:center"><span class="muted">${esc(u.name)}'s buffs, debuffs and auras added nothing measurable to the team's damage in this fight.</span><span style="margin-left:auto">${bdModeTabs(mode)}</span></div>`;
   const recv = [...E.recv.entries()].sort((a, b) => b[1] - a[1]);
   const max = Math.max(1, ...recv.map(x => x[1]));
-  const bars = recv.map(([uid, v], i) => { const r = f.units.get(uid); const tot = S.recvTotal.get(uid) || 1;
+  const bars = recv.map(([uid, v]) => { const r = f.units.get(uid); const tot = S.recvTotal.get(uid) || 1;
     return `<div class="bar"><span class="n">${heroIcon(r)}${esc(r?.name || '?')}${uid === u.uid ? ' <span class="muted">(self)</span>' : ''}</span>
-      <span class="t"><i style="width:${(v / max * 100).toFixed(1)}%;background:${BD_COLORS[i % BD_COLORS.length]}"></i></span>
+      <span class="t"><i style="width:${(v / max * 100).toFixed(1)}%;background:${giverColor(f, r)}"></i></span>
       <span class="v">${fmt(v)} · ${+(v / tot * 100).toFixed(1)}%</span></div>`; }).join('');
   const bySkill = new Map();
   for (const x of E.src.values()) { if (!bySkill.has(x.skill)) bySkill.set(x.skill, { skill: x.skill, from: x.from, v: 0, lines: [] }); const b = bySkill.get(x.skill); b.v += x.v; b.lines.push(x); }
-  const cards = [...bySkill.values()].sort((a, b) => b.v - a.v).map(b => `<div class="cardx" data-k="${skillTip(f, f.units.get(b.from), b.skill)}"><div class="h">${plainIcon(b.skill, '•')}<span>${esc(srcName(f, b.skill, b.from))}</span><span class="p">${fmt(b.v)}</span></div>
+  const cards = [...bySkill.values()].sort((a, b) => b.v - a.v).map(b => `<div class="cardx" data-k="${skillTip(f, f.units.get(b.from), b.skill)}"><div class="h">${sourceIcon(f, b.skill, b.from)}<span>${esc(srcName(f, b.skill, b.from))}</span><span class="p">${fmt(b.v)}</span></div>
       ${b.lines.sort((a, c) => c.v - a.v).map(x => `<div class="l">${esc(x.stat)}${x.n ? ` <b>${statAmount(x.stat, x.a / x.n)}</b>` : ''} <span class="muted">${fmt(x.v)} · to ${[...x.recv].map(r => esc(f.units.get(r)?.name || '?')).join(', ')}</span></div>`).join('')}</div>`).join('');
   return `<div class="tabs" style="align-items:center"><span class="muted">Added to the others: <b>${fmt(E.others)}</b> (${+(E.others / S.teamTotal * 100).toFixed(1)}% of the team's damage) · to itself: <b>${fmt(E.self)}</b></span><span style="margin-left:auto">${bdModeTabs(mode)}</span></div>
-    <div class="bars">${bars}</div><p class="muted">Each bar: damage that hero gained from ${esc(u.name)}, and the share of that hero's damage it is. ${supportNote(mode)}</p>
+    <div class="bars wide">${bars}</div><p class="muted">Each bar: damage that hero gained from ${esc(u.name)}, and the share of that hero's damage it is. ${supportNote(mode)}</p>
     <div class="cards">${cards}</div>`;
 }
 
@@ -852,7 +1007,7 @@ const modType = g => g.type === 'ModAttackByRace' ? (MOD_ALL_ENEMIES.has(g.skill
 function modData(f, owner) {
   const K = f.mpStride, G = new Map(); let total = 0, withMods = 0, lnSum = 0;
   for (const h of f.hits) {
-    if (f.top(h.src)?.uid !== owner.uid) continue;
+    if (f.top(h.src)?.uid !== owner.uid || !counted(h)) continue;
     total += h.dmg;
     if (!h.mparts) continue;
     withMods += h.dmg; let L = 0;
@@ -877,18 +1032,18 @@ function drawMods(f, u) {
   const list = [...D.G.values()].sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
   const max = Math.max(1, ...list.map(g => Math.abs(g.v)));
   const pct = v => +(v / D.total * 100).toFixed(1) + '%';
-  const rows = list.map((g, i) => {
+  const rows = list.map(g => {
     const giver = f.units.get(g.giver);
     const chips = [...g.fx.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => { const [x, st] = k.split('|');
       return `<b>×${+(+x).toFixed(3)}</b>${+st > 1 ? ` (${st} stacks)` : ''} <span class="muted">${n} hit${n === 1 ? '' : 's'}</span>`; }).join(' · ');
     const tags = esc([giver?.uid === u.uid ? 'own' : `from ${giver?.name || '?'}`, inBd.has(`${g.from}|${g.skill}`) ? 'also in Breakdown' : ''].filter(Boolean).join(', '));
     return `<div class="bar" data-k="${skillTip(f, f.units.get(g.from), g.skill)}"><span class="n">${heroIcon(giver)}${esc(srcName(f, g.skill, g.from))}</span>
-      <span class="t"><i style="width:${(Math.abs(g.v) / max * 100).toFixed(1)}%;background:${g.v < 0 ? '#6b6c75' : BD_COLORS[i % BD_COLORS.length]}"></i></span>
+      <span class="t"><i style="width:${(Math.abs(g.v) / max * 100).toFixed(1)}%;background:${g.v < 0 ? '#6b6c75' : giverColor(f, f.top(g.giver))}"></i></span>
       <span class="v">${g.v < 0 ? '−' : '+'}${fmt(Math.abs(g.v))} · ${pct(Math.abs(g.v))}</span></div>
       <div class="l muted" style="margin:-4px 0 8px 34px">${esc(modType(g))}${tags ? ' · ' + tags : ''} · ${chips}</div>`;
   }).join('');
   return `<div class="tabs" style="align-items:center"><span class="muted">${pct(D.withMods)} of ${esc(u.name)}'s damage had damage modifiers on it; together they multiplied it by <b>×${D.avg.toFixed(2)}</b> on average.</span></div>
-    <div class="bars">${rows}</div>
+    <div class="bars wide">${rows}</div>
     <p class="muted">Each row: one damage modifier, measured on every hit it changed: its factor, how many hits, and how much less damage ${esc(u.name)} would have done without it (everything else kept). Modifiers multiply each other, so the rows overlap. These multiply the hit after ATK, Crit DMG and DEF: per-stack passives, UW/UT bonuses vs bosses or non-heroes, and allies' auras. The hero's own ones are not in the Breakdown or Support tabs, which count the hero's own passives as own damage.</p>`;
 }
 
@@ -937,7 +1092,7 @@ function gearLines(f, u) {
   if (!rows || !rows.length || pi < 0) return `${head}<p class="muted">Needs a log from plugin 0.1.22 or newer (the hero's stats over the fight).</p>`;
   const at = ms => { let lo = 0, hi = rows.length - 1; if (rows[0][0] > ms) return rows[0];
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (rows[m][0] <= ms) lo = m; else hi = m - 1; } return rows[lo]; };
-  const mine = f.hits.filter(h => h.src === u.uid && h.dmg > 0);
+  const mine = f.hits.filter(h => h.src === u.uid && h.dmg > 0 && counted(h));
   const total = mine.reduce((s, h) => s + h.dmg, 0);
   const onMe = f.hits.filter(h => h.tgt === u.uid && h.dmg > 0);
   const end = f.dur, W = 1000, x = ms => (Math.min(Math.max(ms, 0), end) / end * W).toFixed(1);
@@ -1054,7 +1209,7 @@ function heroStats(f, u) {
 // What raising Ignore DEF DMG would do: those hits are multiplied by the attacker's P/M Ignore DEF DMG (1000 = x1, not
 // attenuated), so +d on a hit dealt at value v adds dmg x d / v. Uses the stat at each hit where the log has sheets
 // over time (plugin 0.1.22+), else the hero's last known sheet.
-function ignoreDefWhatIf(f, u, total) {
+function ignoreDefWhatIf(f, u, total, own) {   // own: some damage was passed on, and total is without it
   const cols = f.raw.sheetCols || [], pi = cols.indexOf('pidef'), mi = cols.indexOf('midef');
   if (pi < 0 && mi < 0) return '';
   const rowsOf = f.raw.sheets || {};
@@ -1067,7 +1222,7 @@ function ignoreDefWhatIf(f, u, total) {
   const by = new Map(); let sum = 0, wsum = 0, lo = Infinity, hiV = 0;
   const g = { 25: 0, 12: 0, 30: 0 };
   for (const h of f.hits) {
-    if (f.top(h.src)?.uid !== u.uid || !(h.flags & F.ignoreDef) || !h.dmg) continue;
+    if (f.top(h.src)?.uid !== u.uid || !(h.flags & F.ignoreDef) || !h.dmg || h.pass) continue;
     const ci = (h.flags & 2) && !(h.flags & 1) ? mi : pi; if (ci < 0) continue;
     const src = f.units.get(h.src);
     const v = Math.max(1, at(h.src, h.ms, ci) ?? (src?.sheet || u.sheet || [])[ci] ?? 1000);
@@ -1079,22 +1234,23 @@ function ignoreDefWhatIf(f, u, total) {
   const pc = x => `${+(x / total * 100).toFixed(1)}%`, pv = v => `${+(v / 10).toFixed(1)}%`;
   const avg = wsum / sum;
   const top = [...by.values()].sort((a, b) => b.dmg - a.dmg).slice(0, 5)
-    .map(r => `<tr><td>${esc((r.src && r.src.uid !== u.uid ? `${r.src.name || 'Summon'} · ` : '') + skillName(f, r.skill, r.src))}</td><td class="muted">${pc(r.dmg)} of the hero's damage</td></tr>`).join('');
+    .map(r => `<tr><td>${esc((r.src && r.src.uid !== u.uid ? `${r.src.name || 'Summon'} · ` : '') + skillName(f, r.skill, r.src))}</td><td class="muted">${pc(r.dmg)} of the hero's ${own ? 'own ' : ''}damage</td></tr>`).join('');
   return `<div class="idx">Ignore DEF DMG on these hits: <b>${pv(avg)}</b>${hiV - lo > 5 ? ` <span class="muted">(${pv(lo)}–${pv(hiV)} over the fight)</span>` : ''}${f.raw.sheets ? '' : ' <span class="muted">(last known value; logs from plugin 0.1.22+ have it per hit)</span>'}.
     Every point counts in full (no softcap), so more of it adds about:
-    <table><tr><td>+25% <span class="muted">(T9 Technomagic unique line)</span></td><td><b>+${pc(g[25])}</b> damage</td></tr>
-    <tr><td>+12% <span class="muted">(set bonus, or each kill stack)</span></td><td><b>+${pc(g[12])}</b> damage</td></tr>
-    <tr><td>+30% <span class="muted">(Clause's SW buff)</span></td><td><b>+${pc(g[30])}</b> damage</td></tr></table>
+    <table><tr><td>+25% <span class="muted">(T9 Technomagic unique line)</span></td><td><b>+${pc(g[25])}</b> ${own ? 'own ' : ''}damage</td></tr>
+    <tr><td>+12% <span class="muted">(set bonus, or each kill stack)</span></td><td><b>+${pc(g[12])}</b> ${own ? 'own ' : ''}damage</td></tr>
+    <tr><td>+30% <span class="muted">(Clause's SW buff)</span></td><td><b>+${pc(g[30])}</b> ${own ? 'own ' : ''}damage</td></tr></table>
     <div class="muted" style="margin-top:6px">Hits that ignore DEF:</div><table>${top}</table></div>`;
 }
 // Shares of a hero's damage by the kind of hit, each paired with the stat that raises it in the game's damage
 // steps. The kinds overlap (an auto attack can ignore DEF), so they need not add up to 100%.
 function damageTypes(f, u) {
-  let total = 0, auto = 0, idef = 0, dot = 0, skill = 0;
+  let total = 0, auto = 0, idef = 0, dot = 0, skill = 0, passed = 0;
   const exact = f.hits.some(h => h.flags & F.auto);
   for (const h of f.hits) {
-    if (f.top(h.src)?.uid !== u.uid) continue;
+    if (f.top(h.src)?.uid !== u.uid || !counted(h)) continue;
     total += h.dmg;
+    if (h.pass) { passed += h.dmg; continue; }   // which stats raise it is not known, so it gets no advice
     const isAuto = exact ? (h.flags & F.auto) : (u.slots && h.skill === u.slots[0]);
     if (isAuto) auto += h.dmg; else skill += h.dmg;
     if (h.flags & F.ignoreDef) idef += h.dmg;
@@ -1102,19 +1258,28 @@ function damageTypes(f, u) {
   }
   if (!total) return '';
   const p = v => +(v / total * 100).toFixed(1);
-  const idx = idef ? ignoreDefWhatIf(f, u, total) : '';
+  const idx = idef ? ignoreDefWhatIf(f, u, total - passed, passed > 0) : '';
   const row = (name, v, c, what) => `<div class="dt"><span class="n">${name}</span><span class="t"><i style="width:${p(v)}%;background:${c}"></i></span><span class="v">${p(v)}%</span><span class="muted">${what}</span></div>`;
   return `<div class="card"><h3>Damage types</h3>
     ${row('Skills', skill, '#5b6ad8', 'raised by Skill DMG')}
     ${row('Auto attacks', auto, '#b9d24a', 'Skill DMG does not apply' + (exact ? '' : ' (estimated from the A slot; plugin 0.1.10+ marks them exactly)'))}
     ${row('Ignore DEF', idef, '#e8964f', 'raised by Ignore DEF damage; DEF shred and pierce do nothing for these hits')}${idx}
     ${row('DoT', dot, '#e0657d', 'raised by DoT damage')}
+    ${passed ? row('Passed on', passed, '#6b6c75', 'handed to the boss by its own mechanic (caskets, stones); not counted in the rows above') : ''}
     <p class="muted">Share of this hero's damage. A hit can be more than one kind (an auto attack that ignores DEF), so the rows can add up past 100%.</p></div>`;
 }
 
 // ---------- rendering ----------
 const $main = document.getElementById('main');
-const colorOf = (f, uid) => { const ids = groupUnits(f, f.myTeam, 'dealt').map(r => r.u.uid); const i = ids.indexOf(uid); return COLORS[(i < 0 ? 0 : i) % COLORS.length]; };
+function colorOf(f, uid) {
+  const i = groupUnits(f, f.myTeam, 'dealt', true).findIndex(r => r.u.uid === uid);
+  return COLORS[(i < 0 ? 0 : i) % COLORS.length];
+}
+const giverColor = (f, u) => u && u.hero && u.team === f.myTeam ? colorOf(f, u.uid) : '#6b6c75';
+function giverLegend(f, givers) {
+  const seen = new Map(givers.map(u => [u ? u.uid : -1, u]));
+  return `<div class="legend" style="margin:8px 0">${[...seen.values()].map(u => `<span><i style="background:${giverColor(f, u)}"></i>${esc(u ? u.name : 'Not from the team')}</span>`).join('')}</div>`;
+}
 function heroIcon(u, cls = 'ico') {
   // The face the game itself shows (saved by plugin 0.1.5+), else the calculator's icon, else a letter.
   if (u && u.icon && SERVER.on) {
@@ -1132,16 +1297,35 @@ function slotIcon(slot, color) { return `<span class="ico" style="background:${c
 // Skill icons: KRMeter.exe serves the PNGs the plugin saved from the game (icons/<skill>.png).
 // Opened as a plain file, the badge with the slot is shown instead.
 const ICON_ALIAS = { 880175: 880153, 880161: 880153, 880154: 880153 };   // casket shares: the casket's icon
-function skillIcon(r) {
-  const badge = slotIcon(r.slot, r.dot ? '#7a3d8f' : '#3a3b45');
-  const asset = !r.dot && !SERVER.on && assetSkill(r);
-  const plain = slotIcon('', '#3a3b45'); // the slot is written after the name in these modes
-  if (asset) return `<img class="ico" src="${esc(asset)}" alt="" onerror="this.outerHTML=this.dataset.b" data-b="${esc(plain)}">`;
-  if (r.dot || !SERVER.on) return badge;
-  return `<img class="ico" src="icons/${ICON_ALIAS[r.skill] || r.skill}.png" alt="" onerror="this.outerHTML=this.dataset.b" data-b="${esc(plain)}">`;
+function skillIcon(r, f) {
+  if (r.dot) return slotIcon(r.slot, '#7a3d8f');
+  const own = SERVER.on ? `icons/${ICON_ALIAS[r.skill] || r.skill}.png` : assetSkill(r);
+  const urls = [own, ...(f && r.src ? originIcons(f, r.skill, r.src.uid) : [])];
+  return iconChain(urls, slotIcon(SERVER.on || own ? '' : r.slot, '#3a3b45'));   // the slot is written after the name when there are icons
 }
 
 function draw() {
+  const back = keepFocus();
+  drawPage();
+  back();
+}
+// A redraw replaces the elements: the keyboard focus goes back to the same row or button. Rows that do something can be tabbed to.
+function keepFocus() {
+  const el = document.activeElement;
+  let sel = '';
+  if (el && $main.contains(el)) {
+    if (el.id) sel = '#' + CSS.escape(el.id);
+    else {
+      const at = [...el.attributes].filter(a => a.name.startsWith('data-') && !['data-t', 'data-k'].includes(a.name));
+      if (at.length) sel = el.tagName + at.map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+    }
+  }
+  return () => {
+    $main.querySelectorAll('tr').forEach(tr => { if (tr.onclick) tr.tabIndex = 0; });
+    if (sel && !$main.contains(document.activeElement)) $main.querySelector(sel)?.focus({ preventScroll: true });
+  };
+}
+function drawPage() {
   TIPS.clear();
   if (OVERLAY) return drawOverlay();
   const back = document.getElementById('back');
@@ -1149,17 +1333,91 @@ function draw() {
   back.hidden = view.page === 'list';
   if (view.page === 'list') { crumb.innerHTML = ''; return drawList(); }
   const f = fights.find(x => x.file === view.fight);
-  if (!f) { view = { page: 'list', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners }; return draw(); }
+  if (!f) { view = { page: 'list', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, ownDmg: view.ownDmg }; return drawPage(); }
   const title = (f.boss?.name || `Dungeon ${f.raw.chapter}-${f.raw.dungeon}`) + (f.file === LIVE_NAME ? ' (live)' : '');
+  if (f.stub) { crumb.innerHTML = `/ <b>${esc(title)}</b>`; return openStub(f); }
   if (view.page === 'fight') { crumb.innerHTML = `/ <b>${esc(title)}</b>`; return drawFight(f); }
   crumb.innerHTML = `/ ${esc(title)} / <b>${esc(f.units.get(view.uid)?.name || '?')}</b>`;
   drawHero(f, f.units.get(view.uid));
+}
+
+// ---------- short versions of the saved fights ----------
+// Inside the app the list only holds what it shows of each fight (a "stub"), kept between runs; the full log is read when
+// the fight is opened, and only the last few opened stay in memory. Raise SUM_V when what a summary holds changes.
+const SUM_V = 3, SUM_KEY = 'krm.sums', KEEP_FULL = 2;
+const FULL = [];                 // names of the full saved fights in memory, last used first
+const OPENING = new Map();       // name -> the read in progress
+let SUMS = null;
+function sums() {
+  if (!SUMS) { try { const d = JSON.parse(lsGet(SUM_KEY, 'null')); SUMS = d && d.v === SUM_V && d.m ? d.m : {}; } catch { SUMS = {}; } }
+  return SUMS;
+}
+function summaryOf(f) {
+  const unit = u => u && { uid: u.uid, name: u.name, hero: u.hero, icon: u.icon };
+  const merge = view.mergePartners, party = {};
+  try {
+    for (const m of [false, true]) {   // the list follows "Partners in owner" too
+      view.mergePartners = m;
+      party[m] = groupUnits(f, f.myTeam, 'dealt', true).map(r => ({ u: unit(r.u), dmg: r.dmg }));
+    }
+  } finally { view.mergePartners = merge; }
+  const { date, end, result, chapter, dungeon, difficulty } = f.raw;
+  return { raw: { date, end, result, chapter, dungeon, difficulty }, boss: unit(f.boss), dur: f.dur, party };
+}
+const stubOf = (file, s) => ({ file, stub: true, ...s });
+function toStub(file) {
+  const i = fights.findIndex(x => x.file === file), s = sums()[file];
+  if (i >= 0 && !fights[i].stub && s) fights[i] = stubOf(file, s[2]);
+  const k = FULL.indexOf(file); if (k >= 0) FULL.splice(k, 1);
+}
+function keepFull(file) {
+  const k = FULL.indexOf(file); if (k >= 0) FULL.splice(k, 1);
+  FULL.unshift(file);
+  for (const n of FULL.slice(KEEP_FULL)) if (n !== view.fight || view.page === 'list') toStub(n);
+}
+function readFull(file) {
+  if (!OPENING.has(file)) OPENING.set(file, (async () => {
+    const r = await fetch('logs/' + encodeURIComponent(file), { cache: 'no-store' });
+    if (!r.ok) throw new Error('the file could not be read');
+    const text = await r.text();
+    if (!fights.some(x => x.file === file)) return;   // deleted meanwhile
+    load(file, text); keepFull(file);
+  })().finally(() => OPENING.delete(file)));
+  return OPENING.get(file);
+}
+function openStub(f) {
+  const here = () => view.page !== 'list' && view.fight === f.file;
+  // the page before stays up for a moment: most fights are there before a "loading" text could be read
+  const wait = setTimeout(() => { if (here() && OPENING.has(f.file)) $main.innerHTML = '<p class="muted">Opening the fight…</p>'; }, 250);
+  readFull(f.file).then(() => { clearTimeout(wait); if (here()) draw(); }, err => {
+    clearTimeout(wait);
+    if (here()) $main.innerHTML = `<p class="err">Could not open this fight: ${esc(err.message)}. Press Back to return to the list.</p>`;
+  });
 }
 
 // Fight list, laid out like loa-logs' Past Encounters: search, numbered rows newest first, pages.
 const LIST_PAGE_SIZES = [10, 25, 50, 100];
 const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { } };
+// How a fight went: [label, tag class, note]. Plugin 0.1.29+ logs the game's own verdict: winner = the winning team of the last wave
+// that ended, left = the player withdrew or gave up. Older logs: worked out from who was dead at the end, where that is clear.
+const RESULTS = { win: ['Win', 'win'], loss: ['Loss', 'loss'], time: ['Time up', 'end'], left: ['Left', 'end'] };
+function resultOf(raw, hits, units, myTeam, boss) {
+  const w = raw.waves || [], done = !w.length || w.length >= w.at(-1)[1];   // no wave of the stage left
+  if (raw.winner != null) {
+    if (raw.left) return ['left'];
+    if (raw.winner === myTeam) return done ? ['win'] : ['left'];   // stopped after a wave that was won
+    return [raw.end === 'timeout' ? 'time' : 'loss'];
+  }
+  if (raw.end === 'timeout') return ['time'];
+  if (raw.end === 'abandoned' || raw.end === 'quit') return ['left'];
+  if (raw.end !== 'ended' || !done) return null;
+  const hp = new Map(); for (const h of hits) hp.set(h.tgt, h.hp);
+  const mine = raw.units.filter(u => u.team === myTeam && u.hero && !u.summoner);
+  if (mine.length && mine.every(u => hp.get(u.uid) <= 0)) return ['loss', 1];
+  return boss && hp.get(boss.uid) <= 0 ? ['win', 1] : null;
+}
+const resultTag = f => { const r = f.raw.result && RESULTS[f.raw.result[0]]; return r ? `<span class="tag ${r[1]}"${f.raw.result[1] ? ' title="Worked out from who was dead at the end: this log is from before plugin 0.1.29"' : ''}>${r[0]}</span>` : f.raw.end && f.raw.end !== 'live' ? `<span class="tag end">${esc(f.raw.end)}</span>` : ''; };
 // What kind of content a fight was, from its chapter and dungeon numbers.
 function fightTags(f) {
   const c = +f.raw.chapter, d = +f.raw.dungeon, tags = [];
@@ -1171,16 +1429,28 @@ function fightTags(f) {
   return tags;
 }
 function listInfo(f) {
-  if (f._li && f._li.n === f.hits.length && f._li.mp === !!view.mergePartners) return f._li;
-  const party = groupUnits(f, f.myTeam, 'dealt');
+  const mp = !!view.mergePartners;
+  if (f._li && f._li.mp === mp) return f._li;
+  const party = f.stub ? f.party[mp] : groupUnits(f, f.myTeam, 'dealt', true);
   const total = party.reduce((s, r) => s + r.dmg, 0);
   const heroes = party.filter(r => r.u.hero);
   const top = heroes[0] || party[0];
   const tags = fightTags(f);
-  const text = [f.boss?.name, ...tags.map(x => x[0]), ...party.map(r => r.u.name), f.raw.date, f.raw.end].filter(Boolean).join(' ').toLowerCase();
-  return f._li = { n: f.hits.length, mp: !!view.mergePartners, party, heroes, total, top, tags, text };
+  const text = [f.boss?.name, ...tags.map(x => x[0]), ...party.map(r => r.u.name), f.raw.date, f.raw.result ? RESULTS[f.raw.result[0]][0] : f.raw.end].filter(Boolean).join(' ').toLowerCase();
+  return f._li = { mp, heroes, total, top, tags, text };
+}
+// Fight numbers: the oldest saved fight is #1. Fights still being read count too (their file name starts with the date).
+function fightIds(saved) {
+  const all = saved.map(f => ({ f, date: f.raw.date, file: f.file }));
+  for (const n of SERVER.pending) {
+    const m = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)_/.exec(n);
+    all.push({ date: m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}` : '', file: n });
+  }
+  all.sort((a, b) => a.date.localeCompare(b.date) || a.file.localeCompare(b.file));
+  return new Map(all.map((x, i) => [x.f, i + 1]).filter(x => x[0]));
 }
 function drawList() {
+  if (!fights.length && SERVER.pending.length) { $main.innerHTML = '<p class="muted">Reading your fights…</p>'; return; }
   if (!fights.length) {
     $main.innerHTML = `<div id="drop"><p><b>${SERVER.on ? 'No fights saved yet' : 'Drop KR Meter logs here'}</b>${SERVER.on ? '' : ' or use <i>Open logs</i>'}.</p>
       <p>${HOSTED ? 'Fights show up here a few seconds after each battle ends.' : 'The plugin saves one file per fight in <code>KRMeter\\logs</code> inside the game folder.'}</p></div>`;
@@ -1189,16 +1459,17 @@ function drawList() {
   // numbers: oldest saved fight is #1; the live fight has none
   const hadFocus = document.activeElement?.id === 'flq';
   const saved = fights.filter(f => f.file !== LIVE_NAME);
-  const ids = new Map(saved.slice().sort((a, b) => a.raw.date.localeCompare(b.raw.date) || a.file.localeCompare(b.file)).map((f, i) => [f, i + 1]));
+  const ids = fightIds(saved);
   $main.innerHTML = `<div class="fl-top"><label class="fl-search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18l-7 8v6l-4 2v-8z"/></svg>
-      <input id="flq" placeholder="Search bosses, modes, heroes, dates" value="${esc(view.listQ || '')}"></label><span class="sp" style="flex:1"></span><span class="fl-selbar" id="flsel"></span><span class="muted" id="flcount"></span></div>
-    <div class="fl-wrap"><table class="fl${CAN_DELETE() ? ' sel' : ''}"><thead><tr>${CAN_DELETE() ? '<th class="ck"><input type="checkbox" id="flall" data-t="Select every fight on this page"></th>' : ''}<th style="width:56px">ID</th><th>Encounter</th><th>Team</th><th style="text-align:left">Top hero</th>
+      <input id="flq" placeholder="Search bosses, modes, heroes, dates, win" value="${esc(view.listQ || '')}"></label><span class="sp" style="flex:1"></span><span class="fl-selbar" id="flsel"></span><span class="muted" id="flcount"></span></div>
+    <div class="fl-wrap"><table class="fl${CAN_DELETE() ? ' sel' : ''}"><thead><tr>${CAN_DELETE() ? '<th class="ck"><input type="checkbox" id="flall" data-t="Select every fight on this page"></th>' : ''}<th style="width:56px">ID</th><th>Encounter</th><th>Team</th><th class="c-top" style="text-align:left">Top hero</th>
       <th title="Party damage dealt">Performance</th><th title="Party damage per second">DPS</th><th>Duration</th><th>Date</th>${CAN_DELETE() ? '<th style="width:34px"></th>' : ''}</tr></thead><tbody id="flbody"></tbody></table></div>
     <div class="fl-foot">Rows per page: <select id="flsize">${LIST_PAGE_SIZES.map(n => `<option${n === listSize() ? ' selected' : ''}>${n}</option>`).join('')}</select>
       <span id="flshow"></span><span class="sp"></span>
       <button data-pg="first" title="First page">|&lsaquo;</button><button data-pg="prev" title="Previous page">&lsaquo;</button><button data-pg="next" title="Next page">&rsaquo;</button><button data-pg="last" title="Last page">&rsaquo;|</button></div>`;
   const body = document.getElementById('flbody');
-  const fill = () => {
+  const fill = () => { const back = keepFocus(); fillRows(); back(); };
+  const fillRows = () => {
     TIPS.clear();
     const q = (view.listQ || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
     const match = fights.filter(f => { const t = listInfo(f).text; return q.every(w => t.includes(w)); })
@@ -1208,18 +1479,19 @@ function drawList() {
     const from = view.listPage * size, shown = match.slice(from, from + size);
     body.innerHTML = shown.map(f => {
       const li = listInfo(f), live = f.file === LIVE_NAME;
-      const tags = li.tags.map(([l, c]) => `<span class="tag ${c}">${esc(l)}</span>`).join('') + (live ? '<span class="live">LIVE</span>' : f.raw.end && f.raw.end !== 'win' && f.raw.end !== 'clear' ? `<span class="tag end">${esc(f.raw.end)}</span>` : '');
+      const tags = li.tags.map(([l, c]) => `<span class="tag ${c}">${esc(l)}</span>`).join('') + (live ? '<span class="live">LIVE</span>' : resultTag(f));
       const ck = CAN_DELETE() ? `<td class="ck">${live ? '' : `<input type="checkbox" data-ck="${esc(f.file)}"${SEL.has(f.file) ? ' checked' : ''}>`}</td>` : '';
       const upd = SERVER.up?.has(f.file) ? ' <span class="fl-up" data-t="Uploaded to krinfo">✓</span>' : '';
       return `<tr class="r${SEL.has(f.file) ? ' picked' : ''}" data-i="${esc(f.file)}">${ck}<td class="id">${live ? '' : '#' + ids.get(f)}${upd}</td>
         <td><div class="cell">${f.boss ? heroIcon(f.boss) : ''}<div class="enc">${tags}<b>${esc(f.boss?.name && !/^CREATURE_NAME_/.test(f.boss.name) ? f.boss.name : 'Unknown enemy')}</b></div></div></td>
         <td><div class="team">${li.heroes.map(r => `<span data-t="${esc(`${r.u.name}: ${fmt(r.dmg)} (${li.total ? (r.dmg / li.total * 100).toFixed(1) : 0}%)`)}">${heroIcon(r.u)}</span>`).join('')}</div></td>
-        <td style="text-align:left"><div class="cell">${li.top ? `${heroIcon(li.top.u)}<span>${esc(li.top.u.name || '?')}</span>` : '<span class="dash">-</span>'}</div></td>
+        <td class="c-top" style="text-align:left"><div class="cell">${li.top ? `${heroIcon(li.top.u)}<span>${esc(li.top.u.name || '?')}</span>` : '<span class="dash">-</span>'}</div></td>
         <td>${fmt(li.total)}</td><td>${fmt(li.total / f.dur * 1000)}</td><td>${secs(f.dur)}</td>
         <td class="muted">${live ? 'running' : esc(f.raw.date)}</td>${CAN_DELETE() ? `<td>${live ? '' : `<button class="fl-del" data-del="${esc(f.file)}" data-t="Delete this fight (it goes to the Recycle Bin)">🗑</button>`}</td>` : ''}</tr>`;
     }).join('') || `<tr><td colspan="${CAN_DELETE() ? 10 : 8}" class="muted" style="text-align:center;height:60px">No fights match.</td></tr>`;
     document.getElementById('flshow').innerHTML = match.length ? `Showing <b>${from + 1} - ${from + shown.length}</b> of <b>${match.length}</b>` : '';
     document.getElementById('flcount').textContent = q.length ? `${match.length} of ${fights.length} fights` : `${fights.length} fights`;
+    if (SERVER.pending.length) document.getElementById('flcount').textContent += ` · reading ${SERVER.pending.length} more`;
     const pg = document.querySelectorAll('[data-pg]');
     pg.forEach(bt => bt.disabled = (bt.dataset.pg === 'first' || bt.dataset.pg === 'prev') ? view.listPage === 0 : view.listPage >= pages - 1);
     body.querySelectorAll('[data-del]').forEach(bt => bt.onclick = e => { e.stopPropagation(); deleteFights([bt.dataset.del], ids); });
@@ -1250,7 +1522,7 @@ function drawList() {
         else deleteFights([...SEL], ids);
       });
     }
-    body.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { view = { page: 'fight', fight: tr.dataset.i, mode: 'dealt', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, listQ: view.listQ, listPage: view.listPage }; draw(); });
+    body.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { view = { page: 'fight', fight: tr.dataset.i, mode: 'dealt', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, ownDmg: view.ownDmg, listQ: view.listQ, listPage: view.listPage }; draw(); });
     fill.pages = pages;
   };
   const qi = document.getElementById('flq');
@@ -1265,11 +1537,14 @@ function drawList() {
 }
 const listSize = () => { const n = +lsGet('krm.listSize', 10); return LIST_PAGE_SIZES.includes(n) ? n : 10; };
 
+// The buff views share one tab, with a second row to pick between them.
+const FIGHT_BUFFS = [['party', 'Party buffs'], ['who', 'Who got buffs'], ['self', 'Self buffs'], ['debuff', 'Debuffs'], ['foe', 'Boss debuffs']];
+const HERO_BUFFS = FIGHT_BUFFS.filter(x => x[0] !== 'who');
 function drawFight(f) {
   const mode = view.mode || 'dealt';
   const team = mode === 'enemy' ? (f.myTeam === 0 ? 1 : 0) : f.myTeam;
-  const buffMode = ['party', 'self', 'debuff'].includes(mode);
-  const rows = groupUnits(f, team, mode === 'taken' ? 'taken' : 'dealt');
+  const buffMode = ['party', 'self', 'debuff'].includes(mode), inBuffs = FIGHT_BUFFS.some(x => x[0] === mode);
+  const rows = groupUnits(f, team, mode === 'taken' ? 'taken' : 'dealt'), passCol = mode === 'dealt' && f.hasPassed;
   const total = rows.reduce((s, r) => s + r.dmg, 0);
   const max = rows[0]?.dmg || 1;
   const body = rows.map(r => {
@@ -1277,24 +1552,28 @@ function drawFight(f) {
     const hk = mode === 'taken' ? '' : heroTip(f, r.u);
     return `<tr class="r" data-uid="${r.u.uid}"><td${hk ? ` data-k="${hk}"` : ''}><span class="bar" style="width:${r.dmg / max * 100}%;background:${col}"></span>
       <div class="cell">${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span>${r.u.partnerOf && !view.mergePartners ? `<span class="muted">${esc(r.u.partnerOf)}'s partner</span>` : ''}${r.u.level ? `<span class="muted">Lv.${esc(r.u.level)}</span>` : ''}</div></td>
-      <td>${fmt(r.dmg)}</td><td>${fmt(r.dmg / f.dur * 1000)}</td><td>${pct(r.dmg / total * 100)}</td><td>${pct(r.crits / r.hits * 100)}</td>
+      <td>${fmt(r.dmg)}</td><td>${fmt(r.dmg / f.dur * 1000)}</td><td>${pct(r.dmg / total * 100)}</td>${passCol ? `<td>${r.passed ? `${fmt(r.passed)} <span class="muted">${pct(r.passed / (view.ownDmg ? r.dmg + r.passed : r.dmg) * 100)}</span>` : '<span class="dash">-</span>'}</td>` : ''}<td>${critRate(r)}</td>
       <td>${fmt(r.max)}</td><td>${mode === 'taken' ? '<span class="dash">-</span>' : r.casts}</td><td>${r.hits}</td></tr>`;
   }).join('');
+  const ownTg = mode === 'dealt' || mode === 'support' || buffMode ? ownToggle(f) : '';
   const b = f.boss;
   const bossLine = b ? `<span>Target <b>${esc(b.name || '?')}</b> · max HP <b>${fmt(b.maxHp)}</b> · damage taken <b>${fmt(f.taken[b.uid] || 0)}</b></span>` : '';
-  $main.innerHTML = `<div class="meta"><span>Duration <b>${secs(f.dur)}</b></span><span>Dungeon <b>${esc(f.raw.chapter)}-${esc(f.raw.dungeon)}</b> difficulty <b>${esc(f.raw.difficulty)}</b></span>${bossLine}<span>${esc(f.raw.date)}</span>${f.raw.units.some(u => u.partnerOf) ? `<button id="mergeP" title="Partner summons like Seves: their own row, or counted for their owner">${view.mergePartners ? 'Partners in owner' : 'Partners on own row'}</button>` : ''}</div>
-    <div class="tabs">${[['dealt', 'Damage dealt'], ['support', 'Support'], ['amps', 'Boss amps'], ['cc', 'CC'], ['party', 'Party buffs'], ['who', 'Who got buffs'], ['self', 'Self buffs'], ['debuff', 'Debuffs'], ['taken', 'Damage taken'], ['enemy', 'Enemy damage']].map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${mode === 'amps' ? drawAmps(f) : mode === 'cc' ? drawCc(f) : mode === 'who' ? drawWho(f) : mode === 'support' ? drawSupportTable(f) : buffMode ? buffTable(f, rows, mode, null, r => `${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span>`) : `<table><thead><tr><th>${mode === 'taken' ? 'Unit' : 'Hero'}</th><th title="Damage">DMG</th><th title="Damage per second">DPS</th><th title="Share of the total">D%</th>
-    <th title="Crit rate: crits / hits">CRIT</th><th title="Biggest single hit">MaxH</th><th title="Skills used">Casts</th><th>Hits</th></tr></thead><tbody>${body}</tbody></table>`}
+  $main.innerHTML = `<div class="meta"><span>Duration <b>${secs(f.dur)}</b></span>${f.file !== LIVE_NAME && f.raw.result ? `<span>Result <b>${RESULTS[f.raw.result[0]][0]}</b></span>` : ''}<span>Dungeon <b>${esc(f.raw.chapter)}-${esc(f.raw.dungeon)}</b> difficulty <b>${esc(f.raw.difficulty)}</b></span>${bossLine}<span>${esc(f.raw.date)}</span></div>
+    <div class="tabs">${[['dealt', 'Damage dealt'], ['support', 'Support'], ['amps', 'Boss amps'], ['cc', 'CC'], [inBuffs ? mode : view.buffTab || 'party', 'Buffs'], ['taken', 'Damage taken'], ['enemy', 'Enemy damage']].map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}
+      ${ownTg}${f.raw.units.some(u => u.partnerOf) ? `<button id="mergeP" class="${ownTg ? '' : 'push'}" title="Partner summons like Seves: their own row, or counted for their owner">${view.mergePartners ? 'Partners in owner' : 'Partners on own row'}</button>` : ''}</div>
+    ${inBuffs ? `<div class="tabs sub">${FIGHT_BUFFS.map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
+    ${mode === 'amps' ? drawAmps(f) : mode === 'cc' ? drawCc(f) : mode === 'who' ? drawWho(f) : mode === 'foe' ? drawFoe(f) : mode === 'support' ? drawSupportTable(f) : buffMode ? buffTable(f, rows, mode, null, r => `${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span>`) : `<div class="tscroll"><table><thead><tr><th>${mode === 'taken' ? 'Unit' : 'Hero'}</th><th title="Damage">DMG</th><th title="Damage per second">DPS</th><th title="Share of the total">D%</th>${passCol ? `<th title="${esc(PASS_TIP)}. ${view.ownDmg ? 'Left out of the other columns' : 'Part of DMG'}. The % is of all the hero's damage">Passed on</th>` : ''}
+    <th title="${CRIT_TIP}">CRIT</th><th title="Biggest single hit">MaxH</th><th title="Skills used">Casts</th><th>Hits</th></tr></thead><tbody>${body}</tbody></table></div>`}
     ${mode === 'dealt' ? `<div class="card"><h3 class="hrow">DPS over time <span class="muted">(each point: average DPS over the last ${(view.dpsWin || 10000) / 1000} s)</span><span class="sp"></span>${pick('dpsWin', 10000, [[1000, '1 s'], [3000, '3 s'], [5000, '5 s'], [10000, '10 s']], 'Window')}</h3>${dpsChart(f, rows.slice(0, 8))}</div>` : ''}`;
-  $main.querySelectorAll('.tabs button[data-m]').forEach(bt => bt.onclick = () => { view.mode = bt.dataset.m; draw(); });
+  $main.querySelectorAll('.tabs button[data-m]').forEach(bt => bt.onclick = () => { view.mode = bt.dataset.m; if (FIGHT_BUFFS.some(x => x[0] === view.mode)) view.buffTab = view.mode; draw(); });
+  wireOwn();
   if (mode === 'amps') wireAmps(f);
   if (mode === 'cc') wireCc(f);
   if (mode === 'who') wireWho(f);
   const mp = document.getElementById('mergeP'); if (mp) mp.onclick = () => { view.mergePartners = !view.mergePartners; draw(); };
   $main.querySelectorAll('[data-bm]').forEach(bt => bt.onclick = () => { view.bdMode = bt.dataset.bm; draw(); });
   $main.querySelectorAll('[data-art]').forEach(bt => bt.onclick = () => { view.noArt = bt.dataset.art === 'off'; draw(); });
-  if (mode !== 'taken') $main.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { view = { ...view, page: 'hero', uid: +tr.dataset.uid, hmode: mode === 'support' ? 'support' : view.hmode }; draw(); });
+  if (mode !== 'taken') $main.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { view = { ...view, page: 'hero', uid: +tr.dataset.uid, hmode: mode === 'support' ? 'support' : mode === 'foe' ? 'foe' : view.hmode }; draw(); });
 }
 
 // ---------- boss amps (plugin 0.1.17+) ----------
@@ -1308,11 +1587,43 @@ const AMP_LINES = [
   { k: 'pred', label: 'P.DMG reduction down', color: '#5fae4f', get: r => -r.pdefpow / 10, tip: "The target's P.DMG reduction, turned around: physical damage is multiplied by (100% + this). Below 0 the target still reduces damage" },
   { k: 'mred', label: 'M.DMG reduction down', color: '#3dc8b4', get: r => -r.mdefpow / 10, tip: "The target's M.DMG reduction, turned around: magic damage is multiplied by (100% + this). Below 0 the target still reduces damage" },
 ];
+// Enemies that share a name, told apart. Units of one kind created together (next to each other, same max HP) are a set:
+// Velkazar calls four Executioner's Caskets at a time, and when those are broken four groggy ones (another creature with
+// the same name) take their place for 8 s. Each kind has its own damage reduction.
+const ENEMY_KIND = { 8802: 'normal', 8804: 'groggy' };
+function enemyLife(f) {
+  if (f._life) return f._life;
+  const m = new Map();
+  for (const h of f.hits) { const l = m.get(h.tgt); if (!l) m.set(h.tgt, { from: h.ms, to: h.ms, hp: h.hp }); else { if (h.ms < l.from) l.from = h.ms; if (h.ms >= l.to) { l.to = h.ms; l.hp = h.hp; } } }
+  return f._life = m;
+}
+function enemySets(f) {
+  if (f._sets) return f._sets;
+  const names = new Map(), out = new Map(), count = new Map(); let last = null;
+  const foes = f.raw.units.filter(u => u.team !== f.myTeam).sort((a, b) => a.uid - b.uid);
+  for (const u of foes) names.set(u.name, (names.get(u.name) || 0) + 1);
+  for (const u of foes) {
+    if (names.get(u.name) < 2) { last = null; continue; }
+    if (!last || last.creature !== u.creature || last.maxHp !== u.maxHp || last.units.at(-1).uid !== u.uid - 1) {
+      const no = (count.get(u.creature) || 0) + 1; count.set(u.creature, no);
+      last = { name: u.name || 'Unit', creature: u.creature, maxHp: u.maxHp, kind: ENEMY_KIND[u.creature] || '', no, units: [] };
+    }
+    last.units.push(u); out.set(u.uid, last);
+  }
+  for (const s of new Set(out.values())) {
+    const l = s.units.map(u => enemyLife(f).get(u.uid)).filter(Boolean);
+    s.from = Math.min(...l.map(x => x.from)); s.to = Math.max(...l.map(x => x.to)); s.killed = s.units.filter(u => enemyLife(f).get(u.uid)?.hp <= 0).length;
+  }
+  return f._sets = out;
+}
 function ampData(f, uid) {
-  const raw = f.raw.amps?.[uid]; if (!raw || !raw.length) return null;
+  let raw = f.raw.amps?.[uid]; if (!raw || !raw.length) return null;
+  const life = +uid !== f.boss?.uid ? enemyLife(f).get(+uid) : null;
+  // the killing hit is logged after the enemy lost its debuffs: not its last value
+  if (life && life.hp <= 0 && raw.length > 1 && raw.at(-1)[0] >= life.to) raw = raw.slice(0, -1);
   const cols = f.raw.ampCols, mt = f.raw.maxTough || 1e9;
   const rows = raw.map(a => { const o = { ms: a[0] }; cols.forEach((c, i) => o[c] = a[i + 1]); return o; });
-  const t1 = Math.max(f.tEnd, rows.at(-1).ms);
+  const t0 = life ? rows[0].ms : f.t0, t1 = life ? Math.max(life.to, rows.at(-1).ms, t0 + 100) : Math.max(f.tEnd, rows.at(-1).ms);   // others than the boss: only while it was there
   const stat = (get) => {
     let peak = -Infinity, peakMs = 0, low = Infinity, area = 0;
     rows.forEach((r, i) => { const v = get(r), end = i + 1 < rows.length ? rows[i + 1].ms : t1;
@@ -1321,28 +1632,52 @@ function ampData(f, uid) {
   };
   const lines = AMP_LINES.map(L => ({ ...L, pts: rows.map(r => [r.ms, L.get(r, mt)]), s: stat(r => L.get(r, mt)) }));
   const def = ['pdef', 'mdef'].map(k => ({ k, label: k === 'pdef' ? 'P.DEF' : 'M.DEF', s: stat(r => r[k]) }));
-  return { rows, lines, def, t1 };
+  // broken by its first logged hit: the only values are from after its death
+  const gone = !!life && life.hp <= 0 && rows.length === 1 && rows[0].ms >= life.to;
+  return { rows, lines, def, t0, t1, life, gone };
 }
+function ampTarget(f, targets) {
+  return targets.some(u => u.uid === view.ampUid) ? view.ampUid : (f.boss && targets.some(u => u.uid === f.boss.uid) ? f.boss.uid : targets[0].uid);
+}
+const ampTargets = f => f.raw.units.filter(u => f.raw.amps?.[u.uid]?.length).sort((a, b) => (f.taken[b.uid] || 0) - (f.taken[a.uid] || 0));
 function drawAmps(f) {
-  const targets = f.raw.units.filter(u => f.raw.amps?.[u.uid]?.length).sort((a, b) => (f.taken[b.uid] || 0) - (f.taken[a.uid] || 0));
+  const targets = ampTargets(f);
   if (!targets.length) return `<p class="muted">${f.raw.amps ? 'No enemy was hit in this fight.' : 'The boss\'s damage-taken stats are recorded from plugin 0.1.17 on. Update the plugin (Setup > Update) and do a fight.'}</p>`;
-  const uid = targets.some(u => u.uid === view.ampUid) ? view.ampUid : (f.boss && targets.some(u => u.uid === f.boss.uid) ? f.boss.uid : targets[0].uid);
-  const D = ampData(f, uid);
-  const sel = targets.length > 1 ? `<select id="ampSel">${targets.map(u => `<option value="${u.uid}" ${u.uid === uid ? 'selected' : ''}>${esc(u.name || 'Unit ' + u.uid)}</option>`).join('')}</select>` : `<b>${esc(targets[0].name || '?')}</b>`;
+  const uid = ampTarget(f, targets), D = ampData(f, uid), sets = enemySets(f), set = sets.get(uid);
+  // one entry per set; the units of the chosen set get a button each
+  const has = u => targets.some(x => x.uid === u.uid), seen = new Set(), single = [], kinds = new Map();
+  for (const u of targets) { const s = sets.get(u.uid); if (!s) { single.push(u); continue; } if (seen.has(s)) continue; seen.add(s); const k = `${s.name}|${s.creature}`; if (!kinds.has(k)) kinds.set(k, []); kinds.get(k).push(s); }
+  const opt = (id, on, text) => `<option value="${id}"${on ? ' selected' : ''}>${esc(text)}</option>`;
+  const setText = s => `${s.kind ? `${s.name} (${s.kind})` : s.name} ${s.no}`;
+  const sel = targets.length > 1 ? `<select id="ampSel">${single.map(u => opt(u.uid, u.uid === uid, u.name || 'Unit ' + u.uid)).join('')}${[...kinds.values()].sort((a, b) => Math.min(...a.map(s => s.from)) - Math.min(...b.map(s => s.from))).map(l => { l.sort((a, b) => a.no - b.no); return `<optgroup label="${esc(l[0].name + (l[0].kind ? `, ${l[0].kind}` : ''))}">${l.map(s => opt(s.units.find(has).uid, s === set, `${setText(s)}, at ${secs(s.from - f.t0)}`)).join('')}</optgroup>`; }).join('')}</select>` : `<b>${esc(targets[0].name || '?')}</b>`;
+  const each = set && set.units.length > 1 ? `<span class="pick"><span class="muted">Which one</span>${set.units.map((u, i) => has(u) ? `<button data-amp="${u.uid}" class="${u.uid === uid ? 'on' : ''}">${i + 1}</button>` : '').join('')}</span>` : '';
   const shown = D.lines.filter(L => L.k === 'pamp' || L.k === 'mamp' || L.s.peak !== 0 || L.s.low !== 0);
   // some bosses lock their DMG taken (Ascalon's passive overrides P/M Weakness to 0): amps do nothing on them
-  const locked = D.rows.every(r => r.pweak === 0 && r.mweak === 0);
+  const locked = !D.gone && D.rows.every(r => r.pweak === 0 && r.mweak === 0);
   const p1 = v => `${v > 0 ? '+' : ''}${+v.toFixed(1)}%`;
-  const rel = (t) => secs(t - f.t0);
-  const table = `<table><thead><tr><th>Stat</th><th>Start</th><th title="Highest value and when">Peak</th><th>Lowest</th><th title="Average over the fight, weighted by time">Average</th><th>End</th></tr></thead><tbody>
+  const rel = t => D.life ? secs1(t - f.t0) : secs(t - f.t0);
+  const table = `<table><thead><tr><th>Stat</th><th>Start</th><th title="Highest value and when">Peak</th><th>Lowest</th><th title="Average over the ${D.life ? 'time it was there' : 'fight'}, weighted by time">Average</th><th>End</th></tr></thead><tbody>
     ${shown.map(L => `<tr><td title="${esc(L.tip)}"><span class="cell"><i class="swatch" style="background:${L.color}"></i>${L.label}</span></td><td>${p1(L.s.start)}</td><td><b>${p1(L.s.peak)}</b> <span class="muted">at ${rel(L.s.peakMs)}</span></td><td>${p1(L.s.low)}</td><td>${p1(L.s.avg)}</td><td>${p1(L.s.end)}</td></tr>`).join('')}
     ${D.def.map(d => `<tr><td>${d.label}</td><td>${fmt(d.s.start)}</td><td>${fmt(d.s.peak)}</td><td><b>${fmt(d.s.low)}</b> <span class="muted">${d.s.start > 0 ? `(${p1((d.s.low / d.s.start - 1) * 100)})` : ''}</span></td><td>${fmt(d.s.avg)}</td><td>${fmt(d.s.end)}</td></tr>`).join('')}</tbody></table>`;
-  return `<div class="tabs" style="align-items:center"><span>Target ${sel}</span><span class="muted">The target's own damage-taken stats during the fight: every debuff on it together, from any source. "All DMG taken" debuffs count in both P and M.</span></div>
+  // every set of the same name side by side
+  let all = '';
+  if (set) {
+    const list = [...seen].filter(s => s.name === set.name).sort((a, b) => a.from - b.from), G = Object.fromEntries(AMP_LINES.map(L => [L.k, L.get])), mt = f.raw.maxTough || 1e9;
+    const rowsOf = list.map(s => {
+      const ds = s.units.filter(has).map(u => ampData(f, u.uid)).filter(Boolean), rs = ds.flatMap(d => d.rows), seenRows = ds.filter(d => !d.gone).flatMap(d => d.rows), top = k => seenRows.length ? p1(maxOf(seenRows.map(x => G[k](x, mt)))) : '<span class="dash" title="Broken in one blow: not measured">-</span>';
+      const red = k => { const v = [...new Set(rs.map(x => +G[k](x, mt).toFixed(1)))].sort((a, b) => a - b); return v.length > 1 ? `${p1(v[0])} to ${p1(v.at(-1))}` : p1(v[0]); };
+      return `<tr class="${s === set ? 'on' : ''}" tabindex="0" data-amp="${s.units.find(has).uid}"><td><div class="cell">${heroIcon(s.units[0])}<span>${s.kind || 'set'} ${s.no}</span></div></td><td>${secs1(s.from - f.t0)} – ${secs1(s.to - f.t0)}</td><td>${s.units.length}</td><td>${fmt(s.maxHp)}</td><td>${s.killed === s.units.length ? 'all broken' : s.killed ? `${s.killed} broken` : '<span class="dash">-</span>'}</td><td>${top('pamp')}</td><td>${top('mamp')}</td><td><b>${red('pred')}</b></td><td><b>${red('mred')}</b></td></tr>`;
+    }).join('');
+    if (list.length > 1) all = `<div class="card"><h3>All ${esc(set.name)} sets <span class="muted">(click one to open it)</span></h3><div class="bwrap"><table class="sets"><thead><tr><th>Set</th><th title="First to last hit on it">Hit from – to</th><th>Units</th><th title="Max HP of each">HP</th><th>Result</th><th title="Highest during its life, debuffs included">Peak P.DMG taken</th><th title="Highest during its life, debuffs included">Peak M.DMG taken</th><th title="Physical damage it takes is multiplied by 100% + this">P.DMG red. down</th><th title="Magic damage it takes is multiplied by 100% + this">M.DMG red. down</th></tr></thead><tbody>${rowsOf}</tbody></table></div>${
+      list.some(s => s.kind) ? '<p class="muted">Same name, two kinds: when the four <b>normal</b> caskets are broken, four <b>groggy</b> ones take their place for about 8 seconds. Each kind has its own damage reduction.</p>' : ''}</div>`;
+  }
+  return `<div class="tabs" style="align-items:center"><span>Target ${sel}</span>${each}<span class="muted">The target's own damage-taken stats during the fight: every debuff on it together, from any source. "All DMG taken" debuffs count in both P and M.</span></div>
     ${locked ? `<p class="note">${esc(targets.find(u => u.uid === uid)?.name || 'This enemy')}'s DMG taken stayed at 0 the whole fight: DMG taken debuffs had no effect on it. Some bosses lock it (Ascalon's passive sets P/M DMG taken to 0), so amp heroes add nothing here.</p>` : ''}
-    ${table}<div class="card"><h3>Amps over time <span class="muted">(peaks marked; hover for values)</span></h3>${ampChart(f, D, shown)}</div>`;
+    ${D.gone ? '<p class="note">This one was broken by the first blow, so its DMG taken and DEF could not be measured (the values below are from after its death). Its DMG reduction is right.</p>' : ''}
+    ${table}<div class="card"><h3>Amps over time <span class="muted">(${D.life ? 'while it was there; ' : ''}peaks marked; hover for values)</span></h3>${ampChart(f, D, shown)}</div>${all}`;
 }
 function ampChart(f, D, shown) {
-  const W = 1000, H = 220, pad = 44, t0 = f.t0, t1 = D.t1;
+  const W = 1000, H = 220, pad = 44, t0 = D.t0, t1 = D.t1, clock = t => t1 - t0 < 20000 ? secs1(t - f.t0) : secs(t - f.t0);
   const all = shown.flatMap(L => L.pts.map(p => p[1]));
   const maxY = maxOf(all, 10), minY = minOf(all, 0);
   const x = t => pad + (W - pad - 10) * (t - t0) / Math.max(1, t1 - t0);
@@ -1352,49 +1687,66 @@ function ampChart(f, D, shown) {
     <circle cx="${x(L.s.peakMs)}" cy="${y(L.s.peak)}" r="4" fill="${L.color}"/><text x="${Math.min(W - 60, x(L.s.peakMs) + 6)}" y="${y(L.s.peak) - 6}" fill="${L.color}">${+L.s.peak.toFixed(1)}%</text>`).join('');
   const gy = [minY, (minY + maxY) / 2, maxY].map(v => `<text x="2" y="${y(v) + 3}">${Math.round(v)}%</text><line x1="${pad}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#2c2d35"/>`).join('')
     + (minY < 0 ? `<line x1="${pad}" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="#555"/>` : '');
-  const xt = Array.from({ length: 6 }, (_, i) => t0 + (t1 - t0) * i / 5).map(t => `<text x="${x(t) - 10}" y="${H - 3}">${secs(t - t0)}</text>`).join('');
+  const xt = Array.from({ length: 6 }, (_, i) => t0 + (t1 - t0) * i / 5).map(t => `<text x="${Math.min(x(t) - 10, W - 40)}" y="${H - 3}">${clock(t)}</text>`).join('');
   return `<div class="ampwrap" style="position:relative"><svg class="ampsvg" viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none" style="height:${H}px">${gy}${xt}${lines}<line class="ampx" x1="0" x2="0" y1="0" y2="${H - 16}" stroke="#888" stroke-dasharray="3 3" visibility="hidden"/></svg><div class="amptip" hidden></div></div>
     <div class="legend">${shown.map(L => `<span><i style="background:${L.color}"></i>${L.label}</span>`).join('')}</div>`;
 }
 function wireAmps(f) {
   const sel = document.getElementById('ampSel'); if (sel) sel.onchange = () => { view.ampUid = +sel.value; draw(); };
+  $main.querySelectorAll('[data-amp]').forEach(el => el.onclick = () => { view.ampUid = +el.dataset.amp; draw(); if (el.tagName === 'TR') window.scrollTo(0, 0); });
   const svg = $main.querySelector('.ampsvg'); if (!svg) return;
-  const uid = sel ? +sel.value : f.raw.units.find(u => f.raw.amps?.[u.uid]?.length && (u.uid === f.boss?.uid))?.uid ?? +Object.keys(f.raw.amps)[0];
-  const D = ampData(f, view.ampUid && f.raw.amps[view.ampUid] ? view.ampUid : uid); if (!D) return;
+  const D = ampData(f, ampTarget(f, ampTargets(f))); if (!D) return;
   const tip = $main.querySelector('.amptip'), xl = svg.querySelector('.ampx');
   svg.onmousemove = ev => {
     const b = svg.getBoundingClientRect(), W = 1000, pad = 44;
-    const fx = (ev.clientX - b.left) / b.width * W; const t = f.t0 + (fx - pad) / (W - pad - 10) * (D.t1 - f.t0);
+    const fx = (ev.clientX - b.left) / b.width * W; const t = D.t0 + (fx - pad) / (W - pad - 10) * (D.t1 - D.t0);
     let r = D.rows[0]; for (const row of D.rows) { if (row.ms <= t) r = row; else break; }
     const mt = f.raw.maxTough || 1e9;
     xl.setAttribute('x1', fx); xl.setAttribute('x2', fx); xl.setAttribute('visibility', 'visible');
     tip.hidden = false; tip.style.left = Math.min(b.width - 190, ev.clientX - b.left + 12) + 'px';
-    tip.innerHTML = `<b>${secs(Math.max(0, t - f.t0))}</b>` + AMP_LINES.map(L => `<div><i style="background:${L.color}"></i>${L.label} <b>${+L.get(r, mt).toFixed(1)}%</b></div>`).join('') + `<div>P.DEF <b>${fmt(r.pdef)}</b> · M.DEF <b>${fmt(r.mdef)}</b></div>`;
+    tip.innerHTML = `<b>${(D.life ? secs1 : secs)(Math.max(0, t - f.t0))}</b>` + AMP_LINES.map(L => `<div><i style="background:${L.color}"></i>${L.label} <b>${+L.get(r, mt).toFixed(1)}%</b></div>`).join('') + `<div>P.DEF <b>${fmt(r.pdef)}</b> · M.DEF <b>${fmt(r.mdef)}</b></div>`;
   };
   svg.onmouseleave = () => { tip.hidden = true; xl.setAttribute('visibility', 'hidden'); };
 }
 
 // ---------- who got buffs: which hero held which buff when, next to everyone's ATK ----------
-// Read from the buffs and ATK logged with each hit, so a hero is seen only when it hits: a buff shows from the first
-// hit that had it to the last. "Highest ATK ally" skills compare the final ATK (buffs included) of every living ally
+// Plugin 0.1.26+ samples every hero twice a second (raw.samples), hitting or not. Older logs only have the buffs and ATK
+// logged with each hit, so there a hero is seen only when it hits: a buff shows from the first hit that had it to the last. "Highest ATK ally" skills compare the final ATK (buffs included) of every living ally
 // when they fire, summons like Seves too, which is the same stat the log has.
 // Artifact and gear effects from a teammate are not on the buff bar, so they are not in the buff lists: they come from
 // the hit's damage breakdown (parts), which names every source that raised it. ATK and DMG dealt show on any damaging
 // hit, Crit DMG only on crits, and DMG vs bosses / race only on some hits, so not showing means gone only where it could show.
-const WHO_STATS = { 'ATK': 1, 'DMG dealt': 1, 'Crit DMG': 2, 'Skill DMG': 3, 'DMG vs bosses': 3, 'DMG vs race': 3, 'DMG vs debuffed': 3, 'Next auto DMG': 3 };
+const WHO_STATS = { 'ATK': 1, 'DMG dealt': 1, 'Crit DMG': 2, 'Skill DMG': 4, 'DMG vs bosses': 3, 'DMG vs race': 3, 'DMG vs debuffed': 3, 'Next auto DMG': 3 };
 function whoData(f) {
   if (f.who) return f.who;
-  const heroes = new Map();
-  for (const h of f.hits) {
+  const heroes = new Map(), counted = u => u && u.team === f.myTeam && (!u.summoner || u.partnerOf);
+  const sampled = !!f.raw.samples?.length, step = f.raw.sampleMs || 500;
+  if (sampled) {
+    const auras = (f.raw.auras || []).map(a => ({ from: a[0], skill: aliasSkill(a[1]), stat: a[2] })), asets = f.raw.asets || [];
+    for (const [ms, uid, alive, atk, bs, at] of f.raw.samples) {
+      const u = f.units.get(uid); if (!counted(u)) continue;
+      let H = heroes.get(uid); if (!H) heroes.set(uid, H = { u, s: [], x: [] });
+      const s = { ms, bs, atk: alive ? atk : 0, dead: !alive, src: (asets[at] || []).map(i => auras[i]).filter(Boolean), dmg: true, crit: true, all: true };
+      if (H.s.length && H.s[H.s.length - 1].ms === ms) H.s[H.s.length - 1] = s; else H.s.push(s);
+    }
+    // what only shows on hits (DMG vs bosses, vs a race...)
+    for (const h of f.hits) {
+      const H = heroes.get(h.src); if (!H || f.srcRule < 2) continue;
+      const P = partsOf(f, h); if (!P) continue;
+      const src = []; for (let i = 0; i < P.length; i += f.partStride) { const x = f.srcs[P[i]]; if (x && WHO_STATS[x.stat] === 3) src.push(x); }
+      if (src.length) H.x.push({ ms: h.ms, bs: -1, src, hit: true });
+    }
+  } else for (const h of f.hits) {
     const u = f.units.get(h.src);
-    if (!u || u.team !== f.myTeam || (u.summoner && !u.partnerOf)) continue;
+    if (!counted(u)) continue;
     let H = heroes.get(u.uid); if (!H) heroes.set(u.uid, H = { u, s: [] });
     const last = H.s[H.s.length - 1];
     let s = last;
     if (last && last.ms === h.ms) { if (h.bs >= 0) last.bs = h.bs; if (h.atk > 0) last.atk = h.atk; }
     else H.s.push(s = { ms: h.ms, bs: h.bs, atk: h.atk > 0 ? h.atk : last?.atk || 0, src: new Set(), dmg: false, crit: false });
-    if (h.parts && f.srcRule >= 2) {
-      for (let i = 0; i < h.parts.length; i += f.partStride) s.src.add(h.parts[i]);
+    const P = f.srcRule >= 2 ? partsOf(f, h) : null;
+    if (P) {
+      for (let i = 0; i < P.length; i += f.partStride) s.src.add(f.srcs[P[i]]);
       if (h.flags & 3) { s.dmg = true; if (h.flags & 4) s.crit = true; }
     }
   }
@@ -1403,47 +1755,50 @@ function whoData(f) {
   for (const H of heroes.values()) {
     H.s.sort((a, b) => a.ms - b.ms);
     const open = new Map(); let prev = null;
-    for (const s of H.s) {
+    for (const s of H.x?.length ? [...H.s, ...H.x].sort((a, b) => a.ms - b.ms) : H.s) {
       const now = new Map();
       for (const bi of f.bsets[s.bs] || []) {
         const b = f.buffs[bi]; if (!b || !b.positive) continue;
         const who = f.units.get(b.from)?.partnerOf ? b.from : f.top(b.from)?.uid;
         const key = `${who}|${b.skill || b.state}`;
-        const e = now.get(key); if (e) { if (!e.b.icon && b.icon) e.b = b; } else now.set(key, { b, who, kind: 0 });
+        const e = now.get(key); if (e) { if (!e.b.icon && b.icon) e.b = b; } else now.set(key, { b, who, kind: 0, by: [who] });
       }
-      for (const si of s.src) {
-        const x = f.srcs[si], kind = x && WHO_STATS[x.stat]; if (!kind) continue;
+      for (const x of s.src) {
+        const kind = x && WHO_STATS[x.stat]; if (!kind) continue;
         const who = f.units.get(x.from)?.partnerOf ? x.from : f.top(x.from)?.uid;
         const gear = x.skill >= 8000000 && x.skill < 9000000;   // the same gear line from several teammates is one row
         const key = gear ? `gear|${srcName(f, x.skill, x.from)}` : `${who}|${x.skill}`, e = now.get(key);
-        if (!e) now.set(key, { b: { state: x.stat, from: x.from, skill: x.skill, positive: true, icon: null }, who, kind }); else if (kind < e.kind) e.kind = kind;
+        if (!e) now.set(key, { b: { state: x.stat, from: x.from, skill: x.skill, positive: true, icon: null }, who, kind, by: [who] }); else { if (kind < e.kind) e.kind = kind; if (!e.by.includes(who)) e.by.push(who); }
       }
       for (const [k, iv] of open) if (!now.has(k)) {
-        if (iv.kind === 1 && !s.dmg || iv.kind === 2 && !s.crit || iv.kind === 3 && s.ms - iv.to < 8000) continue;
-        iv.gone = s.ms; open.delete(k);
+        if (s.hit || iv.kind === 1 && !s.dmg || iv.kind === 2 && !s.crit || iv.kind === 3 && s.ms - iv.to < 8000 || iv.kind === 4 && !s.all && s.ms - iv.to < 8000) continue;
+        iv.gone = s.ms; if (sampled && iv.kind !== 3) iv.to = s.ms; open.delete(k);
       }
-      for (const [k, { b, who, kind }] of now) {
-        if (open.has(k)) { const iv = open.get(k); iv.to = s.ms; iv.kind = Math.min(iv.kind, kind); continue; }
+      for (const [k, { b, who, kind, by }] of now) {
+        if (open.has(k)) { const iv = open.get(k); iv.to = s.ms; iv.kind = Math.min(iv.kind, kind); for (const g of by) { iv.by.add(g); rows.get(k).givers.add(g); } continue; }
         let r = rows.get(k); if (!r) rows.set(k, r = { key: k, b, who, givers: new Set(), ivs: [] });
-        r.givers.add(who);
-        const iv = { uid: H.u.uid, from: s.ms, to: s.ms, before: prev ? prev.ms : null, gone: null, kind };
+        for (const g of by) r.givers.add(g);
+        const iv = { uid: H.u.uid, from: s.ms, to: s.ms, before: !prev ? null : sampled ? Math.max(prev.ms, s.ms - step) : prev.ms, gone: null, kind, by: new Set(by) };
         r.ivs.push(iv); open.set(k, iv);
       }
       prev = s;
     }
+    if (sampled) for (const iv of open.values()) if (iv.kind !== 3) iv.to = Math.max(iv.to, f.tEnd);   // still on at the last sample
   }
   for (const r of rows.values()) {
+    // from a teammate: on at least one hero that didn't give it to itself (the same gear line can come from several heroes)
+    for (const iv of r.ivs) iv.team = [...iv.by].some(x => x !== iv.uid);
     r.name = srcName(f, r.b.skill, r.b.from) || stateLabel(String(r.b.state));
     r.rank = /^Artifact/.test(r.name) ? 0 : r.key.startsWith('gear|') ? 2 : 1;
     r.ivs.sort((a, b) => a.from - b.from);
     r.first = r.ivs[0].from;
     r.uids = [...new Set(r.ivs.map(iv => iv.uid))];
-    r.self = r.uids.every(x => x === r.who);
+    r.self = !r.ivs.some(iv => iv.team);
     // how many teammates had it at once; the giver's own copy doesn't count
-    const ev = r.ivs.filter(iv => iv.uid !== r.who).flatMap(iv => [[iv.from, 1], [iv.to, -1]]).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    const ev = r.ivs.filter(iv => iv.team).flatMap(iv => [[iv.from, 1], [iv.to, -1]]).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
     let n = 0; r.most = 0; for (const [, d] of ev) { n += d; if (n > r.most) r.most = n; }
   }
-  return f.who = { heroes: [...heroes.values()], rows: [...rows.values()].sort((a, b) => a.rank - b.rank || a.first - b.first) };
+  return f.who = { sampled, step, heroes: [...heroes.values()], rows: [...rows.values()].sort((a, b) => a.rank - b.rank || a.first - b.first) };
 }
 // the hero's last sample at or before t (else null: it had not hit yet)
 function whoAt(H, t) {
@@ -1453,6 +1808,22 @@ function whoAt(H, t) {
 }
 function whoRank(D, t) {
   return D.heroes.map(H => ({ H, s: whoAt(H, t) })).sort((a, b) => (b.s?.atk ?? -1) - (a.s?.atk ?? -1));
+}
+// Who can't be picked as "the ally with the highest ATK": Mediana's S4 says she isn't while another ally is there.
+const NOT_TOP = /will not be counted as the ally with the highest ATK/i;
+function neverTop(f, u) {
+  if (u.neverTop == null) {
+    const ids = [...(u.slots || []), ...perksOf(u).map(p => p.skill)].filter(x => x > 0);
+    u.neverTop = ids.some(x => x === 4140 || NOT_TOP.test(f.raw.descs?.[x] || ''));
+  }
+  return u.neverTop;
+}
+// whoRank with the hero the game would pick marked: x.out = not counted, x.top = the highest that counts
+function whoTop(f, D, t) {
+  const R = whoRank(D, t), many = R.filter(x => x.s?.atk).length > 1;
+  for (const x of R) x.out = many && neverTop(f, x.H.u);
+  const best = R.find(x => x.s?.atk && !x.out); if (best) best.top = true;
+  return R;
 }
 const secs1 = ms => { const s = Math.max(0, Math.round(ms / 100)) / 10; return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
 function drawWho(f) {
@@ -1465,6 +1836,7 @@ function drawWho(f) {
   const scope = view.bwScope ?? 0, hero = D.heroes.some(H => H.u.uid === view.bwHero) ? view.bwHero : 0;
   const pos = ms => Math.max(0, Math.min(100, (ms - f.t0) / f.dur * 100));
   const few = D.heroes.length > 4 ? 2 : 1;   // some artifacts pick the two highest
+  const outs = D.heroes.length > 1 ? D.heroes.filter(H => neverTop(f, H.u)).map(H => H.u.name) : [];
   const hasAtk = D.heroes.some(H => H.s.some(s => s.atk > 0));
   const T = Math.max(f.t0, Math.min(f.tEnd, view.bwFile === f.file && view.bwT != null ? view.bwT : f.t0 + Math.min(5000, f.dur)));
   const rows = D.rows.filter(r => (!hero || r.uids.includes(hero)) && (scope === 2 ? r.self : !r.self && (scope === 1 || r.most <= few)));
@@ -1484,13 +1856,14 @@ function drawWho(f) {
     const cur = new Map(), at = new Map(); for (const H of D.heroes) for (const s of H.s) { if (!at.has(s.ms)) at.set(s.ms, []); at.get(s.ms).push([H.u.uid, s.atk]); }
     for (const t of times) {
       for (const [uid, a] of at.get(t)) cur.set(uid, a);
-      let best = 0, bu = null; for (const [uid, a] of cur) if (a > best) { best = a; bu = uid; }
+      let best = 0, bu = null; const many = [...cur.values()].filter(a => a > 0).length > 1;
+      for (const [uid, a] of cur) if (a > best && !(many && neverTop(f, f.units.get(uid)))) { best = a; bu = uid; }
       if (bu != null && top[top.length - 1]?.uid !== bu) { if (top.length) top[top.length - 1].to = t; top.push({ uid: bu, from: t, to: f.tEnd }); }
     }
-    atk = `<div class="bl" style="border:0"><div><b>ATK</b><span class="muted">at each hero's hits, buffs included</span><span class="muted">${fmt(min)} to ${fmt(max)}, log scale</span></div></div>
+    atk = `<div class="bl" style="border:0"><div><b>ATK</b><span class="muted">${D.sampled ? 'twice a second' : "at each hero's hits"}, buffs included</span><span class="muted">${fmt(min)} to ${fmt(max)}, log scale</span></div></div>
       <div class="bt" style="border:0;height:150px">${vg}<svg viewBox="0 0 1000 150" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%">${lines}</svg></div>
-      <div class="bl"><div><b>Highest ATK</b></div></div>
-      <div class="bt">${vg}${top.map(x => `<i style="left:${pos(x.from)}%;width:${pos(x.to) - pos(x.from)}%;top:6px;height:14px;border-radius:0;background:${colOf(x.uid)}" data-t="${esc(`${name(x.uid)} has the highest ATK of the heroes seen so far\n${secs1(x.from - f.t0)} – ${secs1(x.to - f.t0)}`)}"></i>`).join('')}</div>`;
+      <div class="bl"><div><b>Highest ATK</b>${outs.length ? `<span class="muted" title="Their own skill says they are not counted as the ally with the highest ATK">${esc(outs.join(', '))} not counted</span>` : ''}</div></div>
+      <div class="bt">${vg}${top.map(x => `<i style="left:${pos(x.from)}%;width:${pos(x.to) - pos(x.from)}%;top:6px;height:14px;border-radius:0;background:${colOf(x.uid)}" data-t="${esc(`${name(x.uid)} has the highest ATK${D.sampled ? '' : ' of the heroes seen so far'}${outs.length ? ` (${outs.join(', ')} not counted)` : ''}\n${secs1(x.from - f.t0)} – ${secs1(x.to - f.t0)}`)}"></i>`).join('')}</div>`;
   }
   const label = r => r.name;
   // artifact and gear text as the item shows it ("item:skill"; a second-part id shares its artifact's name)
@@ -1498,23 +1871,55 @@ function drawWho(f) {
   const textOf = r => r.rank === 1 ? '' : String(opts.find(([k]) => k === r.b.skill)?.[1] || (r.rank === 0 && opts.find(([k]) => srcName(f, k, r.b.from) === r.name)?.[1]) || '').replace(/\[([0-9A-Fa-f]{6}|-|\/?[a-z]+)\]/g, '');
   const about = r => { const x = textOf(r); return r.rank === 1 ? buffName(f, r) : `${r.name}${x ? '\n' + x : ''}\nFrom ${[...r.givers].map(name).join(', ')}`; };
   const tipOf = (r, iv) => {
-    const start = iv.before == null ? `Had it by its first hit, ${secs1(iv.from - f.t0)}` : `Got it at ${secs1(iv.from - f.t0)}${iv.from - iv.before > 500 ? ` (or up to ${((iv.from - iv.before) / 1000).toFixed(1)} s earlier: no hit in between)` : ''}`;
-    const end = iv.gone == null ? 'Still had it at its last hit' : `Last seen ${secs1(iv.to - f.t0)}, gone by ${secs1(iv.gone - f.t0)}`;
-    const rank = hasAtk ? whoRank(D, iv.from - 1).filter(x => x.s?.atk).slice(0, 4).map((x, i) => `${i + 1}. ${x.H.u.name} ${fmt(x.s.atk).replace(/<[^>]+>/g, '')}`) : [];
+    const start = iv.before == null ? `Had it ${D.sampled ? 'from the start' : 'by its first hit'}, ${secs1(iv.from - f.t0)}` : `Got it at ${secs1(iv.from - f.t0)}${iv.from - iv.before > 500 ? ` (or up to ${((iv.from - iv.before) / 1000).toFixed(1)} s earlier: no hit in between)` : ''}`;
+    const end = iv.gone == null ? (D.sampled ? 'Had it to the end' : 'Still had it at its last hit') : `Last seen ${secs1(iv.to - f.t0)}, gone by ${secs1(iv.gone - f.t0)}`;
+    const rule = f.raw.descs?.[r.b.skill] || textOf(r) || '', notGiver = /highest ATK[^.]*excluding|excluding[^.]*highest ATK/i.test(rule.replace(/\[[^\]]*\]/g, ''));
+    const rank = hasAtk ? whoTop(f, D, iv.from - 1).filter(x => x.s?.atk && !x.out && !(notGiver && r.givers.has(x.H.u.uid))).slice(0, 4).map((x, i) => `${i + 1}. ${x.H.u.name} ${fmt(x.s.atk).replace(/<[^>]+>/g, '')}`) : [];
     return `${name(iv.uid)}: ${label(r)}\n${start}\n${end}${rank.length ? `\n\nATK just before:\n${rank.join('\n')}` : ''}`;
   };
   const body = rows.map(r => {
     const lanes = hero ? [hero] : D.heroes.map(H => H.u.uid).filter(x => r.uids.includes(x)), lh = lanes.length > 3 ? 6 : 12;
     const bars = r.ivs.filter(iv => !hero || iv.uid === hero).map(iv => `<i style="left:${pos(iv.from)}%;width:${pos(iv.to) - pos(iv.from)}%;top:${5 + lanes.indexOf(iv.uid) * (lh + 2)}px;height:${lh}px;background:${colOf(iv.uid)}" data-t="${esc(tipOf(r, iv))}"></i>`).join('');
     const who = lanes.length > 3 ? `${lanes.length} heroes` : lanes.map(name).join(', ');
-    return `<div class="bl">${buffIcon(f, r)}<div><span data-t="${esc(about(r))}">${esc(label(r))}</span><span class="muted">${esc(r.givers.size > 2 ? `${r.givers.size} heroes` : [...r.givers].map(name).join(', '))} → ${esc(who)}</span></div></div>
+    return `<div class="bl">${whoIcon(f, r, r.who)}<div><span data-t="${esc(about(r))}">${esc(label(r))}</span><span class="muted">${esc(r.givers.size > 2 ? `${r.givers.size} heroes` : [...r.givers].map(name).join(', '))} → ${esc(who)}</span></div></div>
       <div class="bt" style="min-height:${10 + lanes.length * (lh + 2)}px">${vg}${bars}</div>`;
   }).join('');
-  const snap = whoRank(D, T).map(({ H, s }, i) => {
-    const has = s ? D.rows.filter(r => r.who !== H.u.uid && r.ivs.some(iv => iv.uid === H.u.uid && iv.from <= s.ms && iv.to >= s.ms)) : [];
-    return `<tr><td><div class="cell">${heroIcon(H.u)}<span>${esc(H.u.name || 'Unit ' + H.u.uid)}</span>${H.u.partnerOf ? `<span class="muted">${esc(H.u.partnerOf)}'s partner</span>` : ''}</div></td>
-      <td>${s?.atk ? (i ? fmt(s.atk) : `<b>${fmt(s.atk)}</b>`) : '<span class="dash">-</span>'}</td><td class="muted">${s ? secs1(s.ms - f.t0) : 'no hit yet'}</td>
-      <td style="text-align:left"><div class="bwicons">${has.map(r => `<span data-t="${esc(about(r))}">${buffIcon(f, r)}</span>`).join('') || '<span class="dash">-</span>'}</div></td></tr>`;
+  const isOn = (iv, s) => D.sampled ? iv.from <= T && (iv.gone == null || iv.gone > T) && (iv.kind !== 3 || iv.to + 8000 > T) : iv.from <= s.ms && iv.to >= s.ms;
+  // a grid: one column per buff under the hero that gives it, a dot where a teammate has it
+  const now = whoTop(f, D, T).map(x => {
+    const on = new Map();   // giver -> its rows on this hero
+    if (x.s && !x.s.dead) for (const r of D.rows) {
+      const iv = r.ivs.find(iv => iv.uid === x.H.u.uid && isOn(iv, x.s)); if (!iv) continue;
+      for (const g of iv.by) if (g !== x.H.u.uid) { if (!on.has(g)) on.set(g, new Set()); on.get(g).add(r); }
+    }
+    const age = !x.s || D.sampled ? 0 : T - x.s.ms;
+    return { ...x, on, age, old: age > 2000, noCrit: !D.sampled && x.s && !x.s.dead && !x.H.s.some(y => y.crit && y.ms <= x.s.ms) };
+  });
+  const order = D.heroes.map(x => x.u.uid), cols = [];
+  for (const g of [...new Set(now.flatMap(x => [...x.on.keys()]))].sort((x, y) => (order.indexOf(x) + 1 || 99) - (order.indexOf(y) + 1 || 99))) {
+    const m = new Map();
+    for (const r of D.rows) if (now.some(x => x.on.get(g)?.has(r))) {
+      // parts of one skill share a column, and so do effects with the same icon (two lines of one gear piece)
+      const icon = whoIcon(f, r, g), k = r.b.skill, img = /src="([^"]+)"/.exec(icon)?.[1];
+      const key = k >= 1000 && k < 100000 && !/\bU[WT]\d?\b|^Unique Weapon/.test(r.name) ? 'skill' + Math.floor(k / 10) : img || r.key;
+      let c = m.get(key); if (!c) m.set(key, c = { g, icon, rows: [] });
+      c.rows.push(r);
+    }
+    [...m.values()].forEach((c, i) => { c.first = !i; c.n = m.size; c.crit = c.rows.every(r => r.ivs.every(iv => iv.kind === 2)); cols.push(c); });
+  }
+  const unknown = now.some(x => x.noCrit && cols.some(c => c.crit && c.g !== x.H.u.uid));
+  const cellOf = (x, c) => {
+    const l = c.rows.filter(r => x.on.get(c.g)?.has(r)), cls = ` class="d${c.first ? ' g1' : ''}"`;
+    if (l.length) return `<td${cls}><i style="background:${colOf(c.g)}" data-t="${esc(`${name(x.H.u.uid)} has:\n${l.map(r => r.name).join('\n')}\nFrom ${name(c.g)}`)}"></i></td>`;
+    return `<td${cls}>${x.noCrit && c.crit && c.g !== x.H.u.uid ? '<span class="muted" data-t="Can\'t tell yet: this Crit DMG effect only shows when the hero crits, and it has not crit so far">?</span>' : ''}</td>`;
+  };
+  const snapHead = `<tr><th rowspan="2">Hero</th><th rowspan="2" title="Final ATK, buffs included">ATK</th>${D.sampled ? '' : '<th rowspan="2" title="When this hero was last seen: its latest hit up to the picked time">Seen at</th>'}${cols.filter(c => c.first).map(c => `<th class="g1 gn" colspan="${c.n}" style="border-bottom-color:${colOf(c.g)}" data-t="${esc('Buffs from ' + name(c.g))}">${esc(name(c.g))}</th>`).join('')}<th rowspan="2"></th></tr>
+    <tr>${cols.map(c => `<th class="${c.first ? 'g1 ' : ''}gi"><span data-t="${esc(c.rows.map(about).join('\n\n'))}">${c.icon}</span></th>`).join('')}</tr>`;
+  const snap = now.map(x => {
+    const { H, s, out, top, old } = x;
+    return `<tr${old ? ' class="old"' : ''}><td><div class="cell">${heroIcon(H.u)}<span>${esc(H.u.name || 'Unit ' + H.u.uid)}</span>${H.u.partnerOf ? `<span class="muted">${esc(H.u.partnerOf)}'s partner</span>` : ''}${s?.dead ? '<span class="bwn">dead</span>' : top ? '<span class="bwn">highest ATK</span>' : out && s?.atk ? '<span class="bwn" title="Its own skill says it is not counted as the ally with the highest ATK">not counted</span>' : ''}</div></td>
+      <td>${s?.atk ? (top ? `<b>${fmt(s.atk)}</b>` : fmt(s.atk)) : '<span class="dash">-</span>'}</td>
+      ${D.sampled ? '' : `<td class="muted"${old ? ` title="${(x.age / 1000).toFixed(1)} s before the picked time"` : ''}>${s ? secs1(s.ms - f.t0) : 'no hit yet'}</td>`}${cols.map(c => cellOf(x, c)).join('')}<td></td></tr>`;
   }).join('');
   const none = scope === 0 ? 'No buffs that go to only one or two heroes' : scope === 1 ? 'No buffs from teammates' : 'No self buffs';
   return `<div class="card"><h3 class="hrow">Who got buffs <span class="muted">(click the chart to pick a time)</span><span class="sp"></span>${pick('bwScope', 0, [[0, 'Picked heroes'], [1, 'All from teammates'], [2, 'Self']], 'Show')}
@@ -1522,8 +1927,17 @@ function drawWho(f) {
     <div class="legend">${D.heroes.map(H => `<span><i style="background:${colOf(H.u.uid)}"></i>${esc(H.u.name || '?')}</span>`).join('')}</div>
     <div class="bw" style="margin-top:8px">${atk}${body}<div></div><div class="bx">${grid.map(t => `<span style="left:${pos(f.t0 + t)}%">${secs(t)}</span>`).join('')}</div></div>
     ${rows.length ? '' : `<p class="muted">${none}${hero ? ` on ${esc(name(hero))}` : ''} in this fight.</p>`}
-    <p class="muted">Bars are coloured by the hero that has the buff; hover one for the exact time and the ATK order just before it. Buffs are seen at a hero's hits, so one that lands between two hits shows from the next hit. <b>Picked heroes</b> is worked out from the fight: buffs never on more than ${few > 1 ? 'two teammates' : 'one teammate'} at once. A hidden artifact or gear effect a hero puts on itself is not logged${f.srcRule < 2 || !f.hasParts ? ', and this older log has no artifact effects at all' : ''}.</p></div>
-    <div class="card"><h3>At ${secs1(T - f.t0)}</h3><table><thead><tr><th>Hero</th><th title="Final ATK, buffs included">ATK</th><th title="When this hero was last seen: its latest hit up to the picked time">Seen at</th><th style="text-align:left">Buffs from teammates</th></tr></thead><tbody>${snap}</tbody></table></div>`;
+    <p class="muted">Bars are coloured by the hero that has the buff; hover one for the exact time and the ATK order just before it. ${D.sampled ? 'Every hero is checked twice a second, also while it is not hitting; effects like DMG vs bosses only show on hits.' : "This log has buffs only at each hero's hits, so one that lands between two hits shows from the next hit (plugin 0.1.26 and later check every hero twice a second)."} <b>Picked heroes</b> is worked out from the fight: buffs never on more than ${few > 1 ? 'two teammates' : 'one teammate'} at once. A hidden artifact or gear effect a hero puts on itself is not logged${f.srcRule < 2 || !f.hasParts ? ', and this older log has no artifact effects at all' : ''}.</p></div>
+    <div class="card"><h3>At ${secs1(T - f.t0)} <span class="muted">buffs from teammates</span></h3><div class="bwrap"><table class="bgrid"><thead>${snapHead}</thead><tbody>${snap}</tbody></table></div>
+      <p class="muted">${cols.length ? 'A dot: the hero has that buff. Hover an icon for what it does.' : 'No buffs from teammates at this time.'}${now.some(x => x.old) ? ' Faded: last seen more than 2 seconds before this time.' : ''}${unknown ? ' <b>?</b>: can\'t tell yet, because Crit DMG effects only show in this log when a hero crits.' : ''}</p></div>`;
+}
+// A gear line's icon is the item it comes from: 810Sxxx sits on one armor piece, 8100Nxx is the bonus of set N (item 9xNxxx).
+function whoIcon(f, r, giver) {
+  const k = r.b.skill;
+  if (!SERVER.on || !(k >= 8100000 && k < 8110000)) return buffIcon(f, r);
+  const g = f.units.get(giver)?.gear || [], slot = { 1: 2, 2: 4, 3: 3, 4: 6 }[Math.floor(k / 1000) % 10], set = Math.floor(k / 100) % 10;
+  const it = slot ? g.find(x => x[0] === slot) : g.find(x => [2, 3, 4, 6].includes(x[0]) && Math.floor(x[1] / 1000) % 10 === set);
+  return it ? iconChain([`icons/i_${it[1]}.png`], slotIcon('G', '#2f6b4a')) : buffIcon(f, r);
 }
 function wireWho(f) {
   const sel = document.getElementById('bwHero'); if (sel) sel.onchange = () => { view.bwHero = +sel.value; draw(); };
@@ -1531,6 +1945,121 @@ function wireWho(f) {
     const b = el.getBoundingClientRect();
     view.bwFile = f.file; view.bwT = f.t0 + (e.clientX - b.left) / b.width * f.dur; draw();
   });
+}
+
+// ---------- what the enemy does to our heroes (CC: plugin 0.1.18+, debuffs and stats: 0.1.28+) ----------
+// foes: a row per hero whenever something changed: [ms, uid, debuffs (bset), harms by number, [stat, now, without the enemy's
+// effects, damage taken now against without (1/1000, DEF only), ...]]; harms: [from, skill, stat, amount].
+const STAT_NAMES = { Attack: 'ATK', Defense: 'DEF', CriticalChance: 'Crit', CriticalPower: 'Crit DMG', CriticalWeakness: 'Crit DMG taken', DodgeChance: 'Dodge', BlockChance: 'Block', BlockPower: 'Block DEF',
+  HitChance: 'Accuracy', PiercePower: 'Penetration', Toughness: 'Tough', Weakness: 'DMG taken', CriticalDodgeChance: 'Crit Resist', AttackPower: 'DMG dealt', DefensePower: 'DMG reduction', DotPower: 'DoT DMG',
+  HealPower: 'Heal given', RecoverPower: 'Heal received', AntiCcChance: 'CC Resist', AntiDebuffChance: 'Debuff Resist', MaxHp: 'Max HP', MaxMp: 'Max Mana', AttackSpeed: 'ATK Spd', MoveSpeedMms: 'Move speed',
+  SkillPower: 'Skill DMG', SkillWeakness: 'Skill DMG taken', HpStealPower: 'Lifesteal', MpOnTime: 'Mana per second', MpOnAttack: 'Mana per attack', MpOnDamage: 'Mana when hit', ShieldPowerR: 'Shield power' };
+const STAT_POINTS = /^(Physical|Magical)(Attack|Defense)$|^(DebuffTime|CcTime|Cooltime|MaxHp|MaxMp|MoveSpeedMms|ThreatGain)$|^[HM]pOn|^SkillLevel|^SoulWeapon/;
+const statSide = s => /^Physical/.test(s) ? 'P.' : /^Magical/.test(s) ? 'M.' : '';
+const statBase = s => { const k = s.replace(/^(Physical|Magical)/, ''); return STAT_NAMES[k] || k.replace(/([a-z])([A-Z])/g, '$1 $2'); };
+const signed = (s, v) => `${v < 0 ? '−' : '+'}${STAT_POINTS.test(s) ? Math.abs(Math.round(v)).toLocaleString('en-US') : +(Math.abs(v) / 10).toFixed(1) + '%'}`;
+// [[stat, text]] with the physical and magical one of the same size as one: "P. & M.DEF -5,600"
+function statLines(list) {
+  const out = new Map();
+  for (const [s, text] of list) { const k = statBase(s) + '|' + text, o = out.get(k) || { side: [], name: statBase(s), text }; out.set(k, o); if (statSide(s)) o.side.push(statSide(s)); }
+  return [...out.values()].map(o => `${o.side.join(' & ')}${o.name} <b>${o.text}</b>`);
+}
+const realText = d => d && !/^(SKILL_DESC_|Empty Desc)/.test(d) ? d : '';
+// only: the unit whose page this is (an enemy: what it did; a hero: what was done to it), else everything.
+function foeData(f, only) {
+  const heroes = new Map(), skills = new Map(), rec = Array.isArray(f.raw.foes), hasCc = Array.isArray(f.raw.cc);
+  const enemy = uid => { const u = f.top(uid) || f.units.get(uid); return u && u.team !== f.myTeam ? u : null; };
+  const wanted = (by, t) => t && t.team === f.myTeam && by && (!only || only.uid === by.uid || only.uid === t.uid);
+  const H = u => { let h = heroes.get(u.uid); if (!h) heroes.set(u.uid, h = { u, ccMs: 0, cc: 0, blocked: 0, on: 0, worst: new Map(), def: new Map() }); return h; };
+  const S = (skill, by) => { const k = by.uid + '|' + skill; let s = skills.get(k); if (!s) skills.set(k, s = { skill, by, first: Infinity, cc: new Map(), states: new Map(), stats: new Map(), who: new Set() }); return s; };
+  const at = (m, k, mk) => { let v = m.get(k); if (!v) m.set(k, v = mk()); return v; };
+  const ccOf = new Set();
+  if (hasCc) for (const r of ccData(f).rows) {
+    const by = enemy(r.src), t = f.units.get(r.tgt); if (!wanted(by, t)) continue;
+    const h = H(t), s = S(r.skill, by), c = at(s.cc, r.state, () => ({ landed: 0, tries: 0, ms: 0, max: 0 }));
+    ccOf.add(r.skill + '|' + r.state); s.first = Math.min(s.first, r.ms); s.who.add(t.uid); c.tries++;
+    if (r.result === 0) { h.cc++; h.ccMs += r.final; c.landed++; c.ms += r.final; c.max = Math.max(c.max, r.final); } else if (r.result >= 2) h.blocked++;
+  }
+  const deaths = new Map(), deathOf = uid => { if (!deaths.has(uid)) { const l = f.hits.filter(h => h.tgt === uid).at(-1); deaths.set(uid, l && l.hp <= 0 ? l.ms : null); } return deaths.get(uid); };
+  const by = new Map();
+  if (rec) for (const r of f.raw.foes) at(by, r[1], () => []).push(r);
+  for (const [uid, rows] of by) {
+    const t = f.units.get(uid); if (!t || t.team !== f.myTeam) continue;
+    rows.forEach((r, i) => {
+      const ms = Math.max(0, (i + 1 < rows.length ? rows[i + 1][0] : Math.max(f.tEnd, r[0])) - r[0]), last = i + 1 === rows.length;
+      let any = false;
+      const mark = s => { any = true; s.first = Math.min(s.first, r[0]); s.who.add(uid); };
+      const seen = new Set();
+      for (const bi of f.bsets[r[2]] || []) {
+        const b = f.buffs[bi], e = b && enemy(b.from); if (!e || !wanted(e, t)) continue;
+        const k = aliasSkill(b.skill) + '|' + b.state; if (seen.has(k)) continue; seen.add(k); any = true;
+        if (ccOf.has(k)) continue;   // listed with its length already
+        const s = S(aliasSkill(b.skill), e), o = at(s.states, b.state, () => ({ b, per: new Map() })); mark(s); o.per.set(uid, (o.per.get(uid) || 0) + ms);
+      }
+      const sums = new Map();
+      for (const hi of r[3]) {
+        const [from, skill, stat, amount] = f.raw.harms[hi], e = enemy(from); if (!e || !wanted(e, t)) continue;
+        const s = S(aliasSkill(skill), e), o = at(sums, e.uid + '|' + s.skill + '|' + stat, () => ({ s, stat, v: 0, n: 0 })); o.v += amount; o.n++; mark(s);
+      }
+      for (const o of sums.values()) {
+        const x = at(o.s.stats, o.stat, () => ({ v: 0, n: 0, big: new Map(), start: new Map(), grew: new Map(), per: new Map(), held: new Set(), died: new Set() }));
+        if (Math.abs(o.v) > Math.abs(x.v)) x.v = o.v; x.n = Math.max(x.n, o.n); x.per.set(uid, (x.per.get(uid) || 0) + ms); if (last) x.held.add(uid);
+        const end = r[0] + ms, dead = deathOf(o.s.by.uid);   // its effects go when it dies; a sample every 0.5 s
+        if (dead != null && end >= dead - 100 && end <= dead + 600) x.died.add(uid);
+        if (!x.start.has(uid)) x.start.set(uid, o.v); else if (Math.abs(o.v) > Math.abs(x.big.get(uid)) && !x.grew.has(uid)) x.grew.set(uid, r[0]);
+        if (Math.abs(o.v) > Math.abs(x.big.get(uid) || 0)) x.big.set(uid, o.v);
+      }
+      if (!any) return;
+      const h = H(t); h.on += ms;
+      // the values hold everything enemies do to the hero at once
+      if (!only || only.uid === uid || r[3].every(hi => enemy(f.raw.harms[hi][0])?.uid === only.uid)) for (let j = 0; j < r[4].length; j += 4) {
+        const stat = f.raw.foeStats[r[4][j]], now = r[4][j + 1], base = r[4][j + 2], d = r[4][j + 3], w = h.worst.get(stat);
+        if (now !== base && (!w || Math.abs(now - base) > Math.abs(w.now - w.base))) h.worst.set(stat, { now, base, ms: r[0] });
+        if (d !== 1000) h.def.set(stat, Math.max(h.def.get(stat) || 0, d));
+      }
+    });
+  }
+  // the enemy's other skills whose text says they weaken or stop someone
+  const quiet = new Map(), harm = /stun|knock|seal|silenc|freez|petrif|charm|(reduc|decreas|lower)\w*[^.]*(DEF|ATK|heal|Mana|Spd|Resist|Recovery)|(DEF|ATK|heal rate|Mana|Spd|Resist)[^.]*(reduc|decreas|lower)/i;
+  if (!only || only.team !== f.myTeam) for (const c of f.raw.casts || []) {
+    const e = enemy(c[1]), skill = aliasSkill(c[2]), d = realText(f.raw.descs?.[skill]);
+    if (!e || !d || !harm.test(d.replace(/[^.]*not affected by[^.]*/gi, '')) || only && only.uid !== e.uid || [...skills.values()].some(s => s.skill === skill)) continue;
+    quiet.set(e.uid + '|' + skill, { skill, by: e, cc: new Map(), states: new Map(), stats: new Map() });
+  }
+  return { rec, hasCc, heroes: [...heroes.values()].sort((a, b) => b.ccMs - a.ccMs || b.on - a.on), skills: [...skills.values()].sort((a, b) => a.first - b.first), quiet: [...quiet.values()] };
+}
+function drawFoe(f, only) {
+  const D = foeData(f, only), s1 = ms => +(ms / 1000).toFixed(1) + 's', dash = '<span class="dash">-</span>', mine = only && only.team === f.myTeam;
+  if (!D.hasCc && !D.rec) return '<p class="muted">This fight was logged before CC and debuffs on heroes were recorded. Update the plugin (Setup > Update) and do a fight.</p>';
+  const old = D.rec ? '' : `<p class="muted">This log only has the CC. What the enemy's debuffs do to your heroes' stats is recorded from plugin 0.1.28 on.</p>`;
+  const nameOf = uid => f.units.get(uid)?.name || '?', whoOf = set => set.size >= f.raw.units.filter(u => u.team === f.myTeam && u.hero).length ? 'all heroes' : [...set].map(nameOf).join(', ');
+  const avg = m => [...m.values()].reduce((a, b) => a + b, 0) / Math.max(1, m.size);
+  const row = s => {
+    const src = f.units.get(s.by.uid), d = realText(f.raw.descs?.[s.skill]);
+    const cc = [...s.cc].map(([st, c]) => `${esc(ccState(st))} <b>${c.landed ? s1(c.max) : 'blocked'}</b> <span class="muted">${c.landed} of ${c.tries} landed</span>`);
+    const states = [...s.states.values()].map(o => `${buffIcon(f, { b: o.b })} ${esc(stateLabel(String(o.b.state)))} <span class="muted">${s1(avg(o.per))} per hero</span>`);
+    const groups = new Map();
+    for (const [stat, x] of s.stats) {
+      const vs = [...x.big.values()], lo = Math.min(...vs), hi = Math.max(...vs), a = signed(stat, Math.abs(lo) < Math.abs(hi) ? lo : hi), b = signed(stat, x.v);
+      const st = [...x.start.values()], from = x.grew.size && st.every(v => v === st[0]) ? `${signed(stat, st[0])} at first, more from ${secs(Math.min(...x.grew.values()) - f.t0)}, ` : '';
+      const t = `${a === b ? b : `${a} to ${b}`}`, tail = `${from}${x.n > 1 ? `stacked up to ${x.n}×, ` : ''}${x.died.size && [...x.per.keys()].every(u => x.died.has(u) || x.held.has(u)) ? `until ${esc(s.by.name || 'the enemy')} died` : x.held.size === x.per.size ? 'still on at the end' : `on for ${s1(avg(x.per))} per hero`}`;
+      const g = groups.get(tail) || []; groups.set(tail, g); g.push([stat, t]);
+    }
+    const stats = [...groups].flatMap(([tail, l]) => statLines(l).map(x => `${x} <span class="muted">${tail}</span>`));
+    const fx = [...cc, ...stats, ...states];
+    return `<tr><td class="src"><div class="cell">${plainIcon(s.skill, '•')}<span>${esc(skillName(f, s.skill, src))}</span></div></td>
+      <td class="src">${fx.length ? fx.map(x => `<div>${x}</div>`).join('') : `<span class="muted">${D.rec ? 'nothing on your heroes in this fight' : 'no CC on your heroes in this fight'}</span>`}${d ? `<div class="muted" style="margin-top:4px;max-width:720px">${gameText(d)}</div>` : ''}</td>
+      <td class="src" style="min-width:110px">${mine || !s.who ? '' : esc(whoOf(s.who))}</td><td>${s.who ? secs(Math.max(0, s.first - f.t0)) : dash}</td></tr>`;
+  };
+  const hrows = D.heroes.map(h => {
+    const loss = statLines([...h.worst].map(([st, w]) => [st, `${signed(st, w.now - w.base)}${STAT_POINTS.test(st) && w.base > 0 ? ` (${(w.now / w.base * 100 - 100).toFixed(1).replace('-', '−')}%)` : ''}`]));
+    const more = statLines([...h.def].filter(x => x[1] > 1000).map(([st, d]) => [st, `+${((d - 1000) / 10).toFixed(1)}%`])).map(x => x.replace('DEF', 'DMG'));
+    return `<tr class="r" data-uid="${h.u.uid}"><td><div class="cell">${heroIcon(h.u)}<span>${esc(h.u.name || '?')}</span></div></td><td>${h.ccMs ? s1(h.ccMs) : dash}</td><td>${h.cc}${h.blocked ? ` <span class="muted">(${h.blocked} blocked)</span>` : ''}</td>
+      ${D.rec ? `<td>${h.on ? s1(h.on) : dash}</td><td class="src">${loss.join('<br>') || dash}</td><td class="src">${more.join('<br>') || dash}</td>` : ''}</tr>`; }).join('');
+  if (!D.skills.length && !D.quiet.length) return `${old}<p class="muted">${mine ? 'No enemy CC or debuff on this hero' : 'The enemy put no CC or debuffs on your heroes'} in this fight.</p>`;
+  return `${old}${hrows ? `<div class="tscroll"><table><thead><tr><th>Hero</th><th title="Length of the enemy's CC on this hero, added up">CC'd</th><th title="CCs that landed">CCs</th>${D.rec ? `<th title="Time with at least one debuff from the enemy">Debuffed</th>
+      <th class="src" title="The biggest difference each stat had at one moment, with all of the enemy's effects against without them">Biggest stat change</th><th class="src" title="How much more a hit that goes through DEF does with the DEF that was lost, at its worst. Before the enemy's Penetration, and without its DMG taken effects">More DMG through DEF</th>` : ''}</tr></thead><tbody>${hrows}</tbody></table></div>` : ''}
+    <div class="card"><h3>By enemy skill <span class="muted">(measured in the fight; the grey text is the game's own)</span></h3><div class="bscroll"><table><thead><tr><th>Skill</th><th class="src">What it did</th><th class="src">${mine ? '' : 'To'}</th><th>First at</th></tr></thead><tbody>${[...D.skills, ...D.quiet].map(row).join('')}</tbody></table></div></div>`;
 }
 
 // ---------- crowd control (plugin 0.1.18+) ----------
@@ -1692,7 +2221,7 @@ function dpsChart(f, rows) {
   const n = Math.ceil(f.dur / step) + 1;
   const series = rows.map(r => {
     const buckets = new Float64Array(n);
-    for (const h of f.hits) if (f.top(h.src)?.uid === r.u.uid) { const i = Math.floor((h.ms - f.t0) / step); if (i >= 0 && i < n) buckets[i] += h.dmg; }
+    for (const h of f.hits) if (f.top(h.src)?.uid === r.u.uid && counted(h)) { const i = Math.floor((h.ms - f.t0) / step); if (i >= 0 && i < n) buckets[i] += h.dmg; }
     const out = []; let acc = 0; const k = win / step;
     for (let i = 0; i < n; i++) { acc += buckets[i]; if (i >= k) acc -= buckets[i - k]; out.push(acc / (Math.min(i + 1, k) * step / 1000)); }
     return { r, out };
@@ -1712,31 +2241,37 @@ function drawHero(f, u) {
   const hidden = all.filter(r => !r.dmg).length;
   const rows = view.showZero ? all : all.filter(r => r.dmg);
   const total = rows.reduce((s, r) => s + r.dmg, 0);
-  const hits = rows.reduce((s, r) => s + r.hits, 0), crits = rows.reduce((s, r) => s + r.crits, 0);
-  const casts = rows.reduce((s, r) => s + (r.casts || 0), 0), procs = rows.reduce((s, r) => s + (r.procs || 0), 0);
+  const hits = rows.reduce((s, r) => s + r.hits, 0), crits = rows.reduce((s, r) => s + r.crits, 0), critHits = rows.reduce((s, r) => s + r.critHits, 0);
+  const casts = castTotals(f).get(u.uid) || 0, inBuffs = HERO_BUFFS.some(x => x[0] === view.hmode);   // every skill used, also those that did no damage: same as the fight page
+  const procs = rows.reduce((s, r) => s + (r.procs || 0), 0);
   const maxHit = Math.max(0, ...rows.map(r => r.max));
   const teamTotal = groupUnits(f, u.team, 'dealt').reduce((s, r) => s + r.dmg, 0);   // the unit's own side (enemies too)
+  const passed = u.team === f.myTeam ? groupUnits(f, u.team, 'dealt').find(r => r.u.uid === u.uid)?.passed || 0 : 0;
+  const allDmg = view.ownDmg ? total + passed : total;
+  const passNote = passed ? `<p class="muted"><b>${pct(passed / allDmg * 100)}</b> of ${esc(u.name || 'this hero')}'s damage (<b>${fmt(passed)}</b> of ${fmt(allDmg)}) was passed on: the hero hit caskets or stones, and the boss's own mechanic handed damage on to the boss.${view.ownDmg ? ' It is left out here.' : ''}</p>` : '';
   const col = colorOf(f, u.uid);
   const min = f.dur / 60000, sec = f.dur / 1000;
   const top = rows[0]?.dmg || 1;
   const dash = '<span class="dash">-</span>';
   const hk = heroTip(f, u);
   const tot = `<tr class="tot"><td${hk ? ` data-k="${hk}"` : ''}><span class="bar" style="width:100%;background:${col}"></span><div class="cell">${heroIcon(u)}<span>${esc(u.name || '?')}</span></div></td>
-    <td>${fmt(total)}</td><td>${fmt(total / sec)}</td><td>${pct(total / teamTotal * 100)}</td><td>${pct(crits / hits * 100)}</td>
+    <td>${fmt(total)}</td><td>${fmt(total / sec)}</td><td>${pct(total / teamTotal * 100)}</td><td>${critRate({ crits, critHits })}</td>
     <td>${dash}</td><td>${dash}</td><td>${fmt(maxHit)}</td><td>${casts}</td><td>${num1(casts / min)}</td><td>${procs}</td><td>${hits}</td><td>${num1(hits / min)}</td></tr>`;
   const body = rows.map(r => `<tr class="r"><td${r.dot ? '' : ` data-k="${skillTip(f, r.src, r.skill)}"`}><span class="bar" style="width:${r.dmg / top * 100}%;background:${col}"></span>
-      <div class="cell">${skillIcon(r)}<span>${esc(r.name)}</span>${r.slot && (SERVER.on || assetSkill(r)) && !r.dot ? `<span class="muted">${esc(r.slot)}</span>` : ''}</div></td>
-      <td>${fmt(r.dmg)}</td><td>${fmt(r.dmg / sec)}</td><td>${pct(r.dmg / total * 100)}</td><td>${r.hits ? pct(r.crits / r.hits * 100) : dash}</td>
+      <div class="cell">${skillIcon(r, f)}<span>${esc(r.name)}</span>${r.slot && (SERVER.on || assetSkill(r)) && !r.dot ? `<span class="muted">${esc(r.slot)}</span>` : ''}${r.pass ? '<span class="muted">passed on</span>' : ''}</div></td>
+      <td>${fmt(r.dmg)}</td><td>${fmt(r.dmg / sec)}</td><td>${pct(r.dmg / total * 100)}</td><td>${critRate(r)}</td>
       <td>${r.hits ? fmt(r.dmg / r.hits) : dash}</td><td>${r.casts ? fmt(r.dmg / r.casts) : dash}</td><td>${r.hits ? fmt(r.max) : dash}</td>
       <td>${r.casts == null ? dash : r.casts}</td><td>${r.casts == null ? dash : num1(r.casts / min)}</td><td>${r.procs == null ? dash : r.procs}</td><td>${r.hits}</td><td>${num1(r.hits / min)}</td></tr>`).join('');
-  $main.innerHTML = `<div class="meta"><span>Duration <b>${secs(f.dur)}</b></span><span class="muted">Right-click or Back to return</span>${hidden ? `<button id="zero">${view.showZero ? 'Hide' : 'Show'} ${hidden} skills with no damage</button>` : ''}</div>
-    <div class="tabs">${[['dmg', 'Damage'], ['bd', 'Breakdown'], ['mods', 'DMG modifiers'], ['support', 'Support'], ['build', 'Gear & perks'], ['party', 'Party buffs'], ['self', 'Self buffs'], ['debuff', 'Debuffs']].map(([k, l]) => `<button data-h="${k}" class="${k === (view.hmode || 'dmg') ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${view.hmode === 'bd' ? drawBreakdown(f, u) : view.hmode === 'mods' ? drawMods(f, u) : view.hmode === 'support' ? drawSupportHero(f, u) : view.hmode === 'build' ? drawBuild(f, u) : (view.hmode || 'dmg') !== 'dmg' ? buffTable(f, rows, view.hmode, u, r => `${skillIcon(r)}<span>${esc(r.name)}</span>`) : `<table><thead><tr><th>Skill</th><th title="Damage dealt">DMG</th><th title="Damage per second">DPS</th><th title="Share of this hero's damage (top row: share of the party)">D%</th>
-    <th title="Crit rate: crits / hits">CRIT</th><th title="Average damage per hit">APH</th><th title="Average damage per cast">APC</th><th title="Biggest single hit">MaxH</th>
+  $main.innerHTML = `<div class="meta"><span>Duration <b>${secs(f.dur)}</b></span><span class="muted">Right-click, Esc or Back to return</span>${hidden ? `<button id="zero">${view.showZero ? 'Hide' : 'Show'} ${hidden} skills with no damage</button>` : ''}</div>
+    <div class="tabs">${[['dmg', 'Damage'], ['bd', 'Breakdown'], ['mods', 'DMG modifiers'], ['support', 'Support'], ['build', 'Gear & perks'], [inBuffs ? view.hmode : view.hbuffTab || 'party', 'Buffs']].map(([k, l]) => `<button data-h="${k}" class="${k === (view.hmode || 'dmg') ? 'on' : ''}">${l}</button>`).join('')}${u.team === f.myTeam && !['build', 'foe'].includes(view.hmode) ? ownToggle(f) : ''}</div>
+    ${inBuffs ? `<div class="tabs sub">${HERO_BUFFS.map(([k, l]) => `<button data-h="${k}" class="${k === view.hmode ? 'on' : ''}">${k === 'foe' && u.team !== f.myTeam ? 'Done to your heroes' : l}</button>`).join('')}</div>` : ''}
+    ${view.hmode === 'bd' ? drawBreakdown(f, u) : view.hmode === 'mods' ? drawMods(f, u) : view.hmode === 'support' ? drawSupportHero(f, u) : view.hmode === 'build' ? drawBuild(f, u) : view.hmode === 'foe' ? drawFoe(f, u) : (view.hmode || 'dmg') !== 'dmg' ? buffTable(f, rows, view.hmode, u, r => `${skillIcon(r, f)}<span>${esc(r.name)}</span>`) : `<div class="tscroll"><table><thead><tr><th>Skill</th><th title="Damage dealt">DMG</th><th title="Damage per second">DPS</th><th title="Share of this hero's damage (top row: share of the party)">D%</th>
+    <th title="${CRIT_TIP}">CRIT</th><th title="Average damage per hit">APH</th><th title="Average damage per cast">APC</th><th title="Biggest single hit">MaxH</th>
     <th title="Times the skill was used">Casts</th><th title="Casts per minute">CPM</th><th title="Times a passive, perk, extra hit or gear effect fired on its own">Procs</th><th title="Number of hits">Hits</th><th title="Hits per minute">HPM</th></tr></thead>
-    <tbody>${tot}${body}</tbody></table>${heroStats(f, u)}${damageTypes(f, u)}`}
+    <tbody>${tot}${body}</tbody></table></div>${passNote}${heroStats(f, u)}${damageTypes(f, u)}`}
     <div class="card"><h3 class="hrow">Skill timeline <span class="muted" style="font-weight:normal;font-size:12px">&nbsp;click a skill to hide it · Shift-click to show only it</span><span class="sp"></span>${pick('tlZoom', 1, [[1, '1×'], [2, '2×'], [4, '4×'], [8, '8×']], 'Zoom')}</h3>${timeline(f, u, rows)}</div>`;
-  $main.querySelectorAll('.tabs button[data-h]').forEach(bt => bt.onclick = () => { view.hmode = bt.dataset.h; draw(); });
+  $main.querySelectorAll('.tabs button[data-h]').forEach(bt => bt.onclick = () => { view.hmode = bt.dataset.h; if (HERO_BUFFS.some(x => x[0] === view.hmode)) view.hbuffTab = view.hmode; draw(); });
+  wireOwn();
   $main.querySelectorAll('[data-bd]').forEach(bt => bt.onclick = () => { view.bdBy = bt.dataset.bd; draw(); });
   $main.querySelectorAll('[data-bm]').forEach(bt => bt.onclick = () => { view.bdMode = bt.dataset.bm; draw(); });
   $main.querySelectorAll('[data-art]').forEach(bt => bt.onclick = () => { view.noArt = bt.dataset.art === 'off'; draw(); });
@@ -1833,13 +2368,27 @@ function timeline(f, u, rows) {
 }
 
 // ---------- events ----------
-document.getElementById('back').onclick = () => { view = view.page === 'hero' ? { ...view, page: 'fight' } : { page: 'list', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, listQ: view.listQ, listPage: view.listPage }; draw(); };
+document.getElementById('back').onclick = () => { view = view.page === 'hero' ? { ...view, page: 'fight' } : { page: 'list', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, ownDmg: view.ownDmg, listQ: view.listQ, listPage: view.listPage }; draw(); };
 document.addEventListener('contextmenu', e => { if (view.page !== 'list') { e.preventDefault(); document.getElementById('back').click(); } });
+document.addEventListener('keydown', e => {
+  tip.style.display = 'none';
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('tr[tabindex]')) { e.preventDefault(); e.target.click(); }
+  else if (e.key === 'Escape' && !OVERLAY) {
+    if (setupOpen) { if (uninst) uninst = null; else setupOpen = false; drawSetup(); }
+    else if (view.page !== 'list' && !e.target.matches?.('select')) document.getElementById('back').click();
+  }
+});
+// A log as text; .json.gz ones are unpacked first.
+function fileText(file) {
+  if (!/\.gz$/i.test(file.name)) return file.text();
+  if (typeof DecompressionStream === 'undefined') throw new Error('this browser cannot unpack .gz files');
+  return new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text().catch(() => { throw new Error('not a valid .gz file'); });
+}
 async function openFiles(files) {
   const bad = [];
-  for (const file of files) { try { load(file.name, await file.text()); } catch (err) { bad.push(`${file.name}: ${err.message}`); } }
+  for (const file of files) { try { load(file.name.replace(/\.gz$/i, ''), await fileText(file)); } catch (err) { bad.push(`${file.name}: ${err.message}`); } }
   if (bad.length) alert('Could not read:\n' + bad.join('\n'));
-  view = { page: 'list', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners }; draw();
+  view = { page: 'list', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, ownDmg: view.ownDmg }; draw();
 }
 document.getElementById('file').onchange = e => { const files = [...e.target.files]; e.target.value = ''; openFiles(files); };
 document.addEventListener('dragover', e => { e.preventDefault(); document.getElementById('drop')?.classList.add('hot'); });
@@ -1856,11 +2405,20 @@ document.addEventListener('mousemove', e => {
   tip.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + 'px';
   tip.style.top = (e.clientY + 14 + h > innerHeight ? Math.max(8, e.clientY - h - 10) : e.clientY + 14) + 'px';
 });
-// When served by KRMeter.exe: load every saved fight, then look for new or updated ones.
-const SERVER = { on: false, seen: new Map() };
-async function poll() {
+// When served by KRMeter.exe: list every saved fight, then look for new or updated ones.
+// pending: names still to be read. gen goes up when the game folder changes, which ends a round for the old one.
+const SERVER = { on: false, seen: new Map(), pending: [], bad: new Map(), gen: 0 };
+let polling = null, pollAgain = null;
+function poll() {   // one round at a time; asking during a round gets a fresh one after it
+  if (polling) return pollAgain || (pollAgain = polling.then(() => { pollAgain = null; return poll(); }));
+  return polling = pollRound().catch(e => console.error(e)).finally(() => { polling = null; });
+}
+function forgetFights() { SERVER.gen++; SERVER.seen.clear(); SERVER.bad.clear(); SERVER.pending = []; fights.length = 0; FULL.length = 0; }
+async function pollRound() {
+  const gen = SERVER.gen;
   let list;
   try { const r = await fetch('api/logs', { cache: 'no-store' }); if (!r.ok) return; list = await r.json(); } catch { return; }
+  if (gen !== SERVER.gen) return;
   const first = !SERVER.on; SERVER.on = true;
   let changed = first;
   const up = list.filter(it => it.up).map(it => it.name).join('\n');
@@ -1874,13 +2432,49 @@ async function poll() {
     const n = fights[i].file;
     if (n !== LIVE_NAME && SERVER.seen.has(n) && !names.has(n)) { fights.splice(i, 1); SERVER.seen.delete(n); changed = true; }
   }
-  if (changed && view.page === 'fight' && !fights.some(f => f.file === view.fight)) view = { page: 'list', listQ: view.listQ, listPage: view.listPage, noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners };
-  for (const it of list) {
-    if (SERVER.seen.get(it.name) === it.mtime) continue;
-    try { load(it.name, await fetch('logs/' + encodeURIComponent(it.name), { cache: 'no-store' }).then(r => r.text())); SERVER.seen.set(it.name, it.mtime); changed = true; }
-    catch { /* still being written: next round */ }
+  if (changed && view.page === 'fight' && !fights.some(f => f.file === view.fight)) view = { page: 'list', listQ: view.listQ, listPage: view.listPage, noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, ownDmg: view.ownDmg };
+  const show = () => { if (view.page === 'list' && !OVERLAY) redraw(); };
+  let todo = list.filter(it => SERVER.seen.get(it.name) !== it.mtime && SERVER.bad.get(it.name) !== `${it.mtime}:3`);
+  if (!OVERLAY) {   // fights read before: straight from their summaries
+    const S = sums(), add = [];
+    todo = todo.filter(it => {
+      const s = S[it.name];
+      if (!s || s[0] !== it.mtime || s[1] !== it.size || fights.some(f => f.file === it.name && !f.stub)) return true;
+      add.push(stubOf(it.name, s[2])); SERVER.seen.set(it.name, it.mtime);
+      return false;
+    });
+    if (add.length) {
+      const names = new Set(add.map(f => f.file));
+      for (let i = fights.length - 1; i >= 0; i--) if (names.has(fights[i].file)) fights.splice(i, 1);
+      fights.push(...add); fights.sort((a, b) => b.raw.date.localeCompare(a.raw.date)); changed = true;
+    }
   }
-  if (changed && (view.page === 'list' || first)) draw();
+  SERVER.pending = todo.map(it => it.name);
+  if (todo.length > 1) show();
+  let shown = performance.now(), saved = 0;
+  for (const it of todo) {
+    try {
+      const text = await fetch('logs/' + encodeURIComponent(it.name), { cache: 'no-store' }).then(r => r.text());
+      if (gen !== SERVER.gen) return;
+      load(it.name, text); SERVER.seen.set(it.name, it.mtime); SERVER.bad.delete(it.name); changed = true;
+      if (!OVERLAY) {
+        sums()[it.name] = [it.mtime, it.size, summaryOf(fights.find(f => f.file === it.name))]; saved++;
+        const open = view.page !== 'list' && view.fight === it.name;
+        if (open || todo.length === 1) keepFull(it.name); else toStub(it.name);
+      }
+    } catch {   // still being written: next round, up to three times for the same file
+      if (gen !== SERVER.gen) return;
+      const n = +(String(SERVER.bad.get(it.name) || '').startsWith(it.mtime + ':') ? SERVER.bad.get(it.name).split(':')[1] : 0) + 1;
+      SERVER.bad.set(it.name, `${it.mtime}:${n}`);
+    }
+    SERVER.pending = SERVER.pending.filter(n => n !== it.name);
+    if (performance.now() - shown > 400) { show(); shown = performance.now(); }
+  }
+  if (saved) {
+    const S = sums(); for (const n of Object.keys(S)) if (!names.has(n)) delete S[n];
+    lsSet(SUM_KEY, JSON.stringify({ v: SUM_V, m: S }));   // when there is no room, the next start reads the files again
+  }
+  if (changed && (view.page === 'list' || first)) redraw();
 }
 // ---------- live fight (plugin 0.1.13+) ----------
 // The plugin rewrites KRMeter/live.json every couple of seconds during a fight and removes it once the fight is
@@ -1907,14 +2501,16 @@ async function livePoll() {
     let text; try { text = await fetch('live', { cache: 'no-store' }).then(r => { if (!r.ok) throw 0; return r.text(); }); } catch { return; }
     try { load(LIVE_NAME, text); } catch { return; }  // caught mid-write: next round
     LIVE.mtime = m;
-    if (!had && view.page === 'list' && !OVERLAY) view = { page: 'fight', fight: LIVE_NAME, mode: 'dealt', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners };  // a new fight: follow it
     if (view.page === 'list' || view.fight === LIVE_NAME) redraw();
   } finally { LIVE.busy = false; }
 }
 // redraw without losing the reader's place
 function redraw() {
   const se = document.scrollingElement, y = se ? se.scrollTop : 0, my = $main.scrollTop;
+  const boxes = () => ['.tscroll', '.bwrap', '.tlscroll', '.bscroll', '.fl-wrap', '.ovbody'].flatMap(q => [...$main.querySelectorAll(q)].map((el, i) => [q + i, el]));
+  const was = new Map(boxes().map(([k, el]) => [k, [el.scrollLeft, el.scrollTop]]));
   draw();
+  for (const [k, el] of boxes()) { const w = was.get(k); if (w) { el.scrollLeft = w[0]; el.scrollTop = w[1]; } }
   if (se) se.scrollTop = y; $main.scrollTop = my;
 }
 
@@ -1952,6 +2548,23 @@ function drawPill() {
   const [cls, text] = hostStatus();
   p.className = 'pill ' + cls; p.textContent = text; p.hidden = false;
 }
+// Uninstall: a page of the setup window. null = closed, else what is ticked.
+let uninst = null, uninstNote = '';
+function drawUninstall(h, dis) {
+  const mb = (h.fightBytes || 0) / 1048576, size = mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.max(1, Math.round(mb)) + ' MB', n = h.fights || 0;
+  const bep = h.otherMods ? 'BepInEx (the mod loader) stays, because another mod in this folder uses it.'
+    : !h.bepinex ? '' : h.ourBep ? 'BepInEx (the mod loader) goes too: no other mod uses it.' : "BepInEx (the mod loader) is not the version KR Meter installs, so it is only switched off.";
+  const row = (key, on, title, text, lock) => `<label class="step unrow"><input type="checkbox" ${on ? 'checked' : ''} ${lock || busy ? 'disabled' : ''} ${key ? `onchange="uninst.${key}=this.checked;drawSetup()"` : ''}><div class="b"><div class="t">${title}</div><div class="d">${text}</div></div></label>`;
+  document.getElementById('sbox').innerHTML = `<h2>Uninstall KR Meter</h2>
+    <div class="muted">Your game itself is not touched. Files that KR Meter didn't put there stay.</div>
+    ${h.valid ? row('', true, 'The plugin in the game folder', `${esc(h.game)}<br>${bep}`, true) : ''}
+    ${n ? row('fights', uninst.fights, `Saved fights (${n}, ${size})`, uninst.fights ? 'They go to the <b>Recycle Bin</b>, so you can still get them back from there.' : 'They stay in the game folder, under KRMeter\\logs.') : ''}
+    ${row('app', uninst.app, "This app's settings and cache", uninst.app ? 'KR Meter closes when it is done. After that you can delete KRMeter.exe.' + (h.kr?.connected ? ' It also disconnects from krinfo.' : '') : 'They stay, so you can keep looking at fights with this app.')}
+    ${h.running ? '<div class="err">The game is running: close it first.</div>' : ''}
+    ${h.error ? `<div class="err">${esc(h.error)}</div>` : ''}
+    <div class="sfoot"><span class="sp"></span><button ${busy ? 'disabled' : ''} onclick="uninst=null;drawSetup()">Back</button>
+      <button class="danger" ${dis || (!h.valid && !uninst.app) ? 'disabled' : ''} onclick="hostSend('uninstall:' + (uninst.fights ? 'fights,' : '') + (uninst.app ? 'app' : ''))">${busy ? 'Uninstalling…' : 'Uninstall'}</button></div>`;
+}
 function drawSetup() {
   const box = document.getElementById('setup');
   box.hidden = !setupOpen;
@@ -1965,6 +2578,7 @@ function drawSetup() {
     : !h.current ? 'Installed, but this app has a newer plugin. Update to get it.'
     : 'Installed and up to date. Fights are saved after each battle.';
   const dis = busy || h.running ? 'disabled' : '';
+  if (uninst) { drawUninstall(h, dis); return; }
   const k = h.kr || {}, bd = busy ? 'disabled' : '';
   const typed = document.getElementById('krLink'), typedV = typed?.value || '', typedF = document.activeElement === typed;
   const krStep = `<div class="step ${k.connected ? 'done' : ''}"><span class="n">${k.connected ? '✓' : '3'}</span><div class="b"><div class="t">Upload to krinfo <span class="muted" style="font-weight:normal">(optional)</span></div>
@@ -1981,16 +2595,18 @@ function drawSetup() {
     <div class="step ${ok1 ? 'done' : ''}"><span class="n">${ok1 ? '✓' : '1'}</span><div class="b"><div class="t">Test client folder</div>
       <div class="d">${h.game ? esc(h.game) + (!h.valid ? ' <span style="color:#ef8a7a">(no King\'s Raid.exe here)</span>' : '') : 'Not chosen yet. Pick <b>King\'s Raid.exe</b> in your test client folder.'}</div>
       ${h.valid ? `<div class="d">Server: <b style="color:${live ? '#ef8a7a' : '#7fd19b'}">${esc(h.server || 'unknown')}</b> (${esc(h.host || '?')})</div>` : ''}
-      ${live ? `<div class="err">This client's launcher is set to a live server, not the test server (${esc(h.testHost)}). Pick your test client instead.${h.plugin ? ' <b>KR Meter is installed here: close this game and press Remove now.</b>' : ''}</div>` : ''}</div>
+      ${live ? `<div class="err">This client's launcher is set to a live server, not the test server (${esc(h.testHost)}). Pick your test client instead.${h.plugin ? ' <b>KR Meter is installed here: close this game and press Uninstall below.</b>' : ''}</div>` : ''}</div>
       <div class="acts"><button ${busy ? 'disabled' : ''} onclick="hostSend('pick')" class="${ok1 ? '' : 'primary'}">${h.game ? 'Change…' : 'Choose…'}</button></div></div>
     <div class="step ${ok2 ? 'done' : ''}"><span class="n">${ok2 ? '✓' : '2'}</span><div class="b"><div class="t">Logging plugin</div><div class="d">${state2}</div>
-      ${h.running ? '<div class="err">The game is running: close it to install, update or remove.</div>' : ''}</div>
-      <div class="acts">${ok1 && !ok2 ? `<button class="primary" ${dis} onclick="hostSend('install')">${h.plugin ? 'Update' : 'Install'}</button>` : ''}
-      ${h.valid && h.plugin ? `<button ${dis} class="${live ? 'primary' : ''}" onclick="hostSend('remove')">Remove</button>` : ''}</div></div>
+      ${h.running ? '<div class="err">The game is running: close it to install, update or uninstall.</div>' : ''}</div>
+      <div class="acts">${ok1 && !ok2 ? `<button class="primary" ${dis} onclick="hostSend('install')">${h.plugin ? 'Update' : 'Install'}</button>` : ''}</div></div>
     ${k.offered ? krStep : ''}
+    ${ok2 ? `<label class="d" style="display:flex;gap:8px;align-items:center;padding:12px 0 0;cursor:pointer"><input type="checkbox" ${h.autoOverlay ? 'checked' : ''} onchange="hostSend('overlayAuto')"> Open the overlay when a fight starts and close it when the fight ends</label>` : ''}
     ${h.error ? `<div class="err">${esc(h.error)}</div>` : ''}
+    ${uninstNote ? `<div class="note">${uninstNote}</div>` : ''}
     <div class="sfoot"><span>KR Meter ${esc(h.app || '')} · uses BepInEx 5 (LGPL-2.1)</span><span class="sp"></span>
-      <button ${ok1 ? '' : 'disabled'} onclick="hostSend('openLogs')">Open fights folder</button><button class="${ok2 ? 'primary' : ''}" onclick="setupOpen=false;drawSetup()">${ok2 ? 'Done' : 'Close'}</button></div>`;
+      <button ${busy ? 'disabled' : ''} class="${live && h.plugin ? 'primary' : ''}" onclick="uninst={fights:false,app:true};uninstNote='';drawSetup()">Uninstall…</button>
+      <button ${ok1 ? '' : 'disabled'} onclick="hostSend('openLogs')">Open fights folder</button><button class="${ok2 ? 'primary' : ''}" onclick="setupOpen=false;uninstNote='';drawSetup()">${ok2 ? 'Done' : 'Close'}</button></div>`;
   const again = document.getElementById('krLink');
   if (again) { again.value = typedV; if (typedF) again.focus(); again.onkeydown = e => { if (e.key === 'Enter') krConnect(); }; }
 }
@@ -2010,9 +2626,10 @@ if (HOSTED && !OVERLAY) {
   window.chrome.webview.addEventListener('message', e => {
     const d = e.data; if (!d || d.type !== 'state') return;
     const first = !HOST; HOST = d; busy = false;
+    if (d.after === 'uninstall' && !d.error) { uninst = null; uninstNote = 'KR Meter was taken out of the game folder.' + (d.fights ? ' Your saved fights are still here.' : ''); forgetFights(); poll(); }
     if (first && hostStatus()[0] !== 'ok') setupOpen = true;
     drawPill(); drawSetup();
-    if (d.after === 'pick' || d.after === 'install') { SERVER.seen.clear(); fights.length = 0; poll(); }
+    if (d.after === 'pick' || d.after === 'install') { forgetFights(); poll(); }
     if (d.after === 'delete') { if (d.error) alert(d.error); poll(); }
     if (d.after === 'kr') poll();
   });
@@ -2027,21 +2644,21 @@ function drawOverlay() {
   if (!f) { $main.innerHTML = `<div class="ovbar"><b>KR Meter</b>${btns}</div><div class="ovwait">Waiting for a fight…</div>`; return wireOverlay(); }
   const rows = groupUnits(f, f.myTeam, 'dealt');
   const total = rows.reduce((s, r) => s + r.dmg, 0), sec = f.dur / 1000, dps = total / sec;
+  const passed = rows.reduce((s, r) => s + r.passed, 0), allDmg = view.ownDmg ? total + passed : total;
   const b = f.boss;
   let hpBar = '', ttk = '';
   if (b && b.maxHp > 0) {
     // The log has the target's HP after every hit. Some bosses (Siegfried) stop at 1 HP and come back with a
-    // bigger bar: HP going up starts a new phase, whose max is its HP before that hit.
+    // bigger bar: HP coming back from 1 starts a new phase, whose max is its HP before that hit. Other rises are heals.
     let hp = b.maxHp, max = b.maxHp, phase = 1, prev = null;
     for (const h of f.hits) {
       if (h.tgt !== b.uid) continue;
-      if (prev !== null && h.hp > prev) { phase++; max = h.hp + h.dmg; }
-      prev = hp = Math.max(0, h.hp);
+      if (prev !== null && prev <= 1 && h.hp > prev) { phase++; max = h.hp + h.dmg; }
+      prev = hp = Math.max(0, h.hp); max = Math.max(max, hp);
     }
-    max = Math.max(max, hp);
-    const p = hp / max;
-    hpBar = `<div class="ovhp" title="Boss HP after its last hit taken"><i style="width:${(p * 100).toFixed(2)}%"></i><span>${esc(b.name || '?')}${phase > 1 ? ` · phase ${phase}` : ''}  ${fmt(hp)} / ${fmt(max)} (${(p * 100).toFixed(1)}%)</span></div>`;
-    if (live && hp > 0 && dps > 0) ttk = `<span title="Time to empty this HP bar at the current team DPS">TTK <b>${secs(hp / dps * 1000)}</b></span>`;
+    const p = hp / max, held = hp === 1;   // held at 1 HP (world bosses): it can't be emptied, so show the damage instead
+    hpBar = `<div class="ovhp" title="Boss HP after its last hit taken"><i style="width:${(p * 100).toFixed(2)}%"></i><span>${esc(b.name || '?')}${phase > 1 ? ` · phase ${phase}` : ''}  ${held ? `1 HP · ${fmt(f.taken[b.uid] || 0)} damage taken` : `${fmt(hp)} / ${fmt(max)} (${(p * 100).toFixed(1)}%)`}</span></div>`;
+    if (live && hp > 1 && allDmg > 0) ttk = `<span title="Time to empty this HP bar at the current team DPS">TTK <b>${secs(hp / (allDmg / sec) * 1000)}</b></span>`;
   }
   let table;
   if (tab === 'support') {
@@ -2057,24 +2674,29 @@ function drawOverlay() {
     }
   } else {
     const top = rows[0]?.dmg || 1;
-    table = `<table><thead><tr><th>Hero</th><th>DMG</th><th>DPS</th><th title="Share of the team's damage">D%</th><th title="Crit rate">CRIT</th><th title="Biggest single hit">MaxH</th></tr></thead><tbody>${rows.map(r => `<tr><td><span class="bar" style="width:${r.dmg / top * 100}%;background:${colorOf(f, r.u.uid)}"></span><div class="cell">${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span></div></td>
-      <td>${fmt(r.dmg)}</td><td>${fmt(r.dmg / sec)}</td><td>${pct(r.dmg / (total || 1) * 100)}</td><td>${pct(r.crits / (r.hits || 1) * 100)}</td><td>${fmt(r.max)}</td></tr>`).join('')}</tbody></table>`;
+    table = `<table><thead><tr><th>Hero</th><th>DMG</th><th>DPS</th><th title="Share of the team's damage">D%</th><th title="${CRIT_TIP}">CRIT</th><th title="Biggest single hit">MaxH</th></tr></thead><tbody>${rows.map(r => `<tr><td><span class="bar" style="width:${r.dmg / top * 100}%;background:${colorOf(f, r.u.uid)}"></span><div class="cell">${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span></div></td>
+      <td>${fmt(r.dmg)}</td><td>${fmt(r.dmg / sec)}</td><td>${pct(r.dmg / (total || 1) * 100)}</td><td>${critRate(r)}</td><td>${fmt(r.max)}</td></tr>`).join('')}</tbody></table>`;
   }
-  $main.innerHTML = `<div class="ovbar">${live ? '<span class="lv">LIVE</span>' : '<span class="muted">Last fight</span>'}<b>${secs(f.dur)}</b>
+  $main.innerHTML = `<div class="ovbar">${live ? '<span class="lv">LIVE</span>' : `<span class="muted">${f.raw.result ? RESULTS[f.raw.result[0]][0] : 'Last fight'}</span>`}<b>${secs(f.dur)}</b>
       <span>T.DMG <b>${fmt(total)}</b></span><span>T.DPS <b>${fmt(dps)}</b></span>${ttk}${btns}</div>
     ${hpBar}<div class="ovbody">${table}</div>
     <div class="ovtabs">${[['dps', 'DPS'], ['support', 'SUPPORT']].map(([k, l]) => `<button data-ot="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}<span class="sp"></span>
+      ${passed ? `<span class="muted" title="${esc(PASS_TIP)}">${pct(passed / allDmg * 100)} passed on</span><button data-own="${view.ownDmg ? 0 : 1}" title="Count all damage, or only the heroes' own">${view.ownDmg ? 'Own only' : 'All damage'}</button>` : ''}
       ${tab === 'support' ? `<button data-art="${view.noArt ? 'on' : 'off'}" title="Count artifact effects as the hero's own damage">${view.noArt ? 'Artifacts off' : 'Artifacts on'}</button>` : ''}</div>`;
   wireOverlay();
 }
 function wireOverlay() {
+  wireOwn();
   const bar = $main.querySelector('.ovbar');
   if (bar) bar.onmousedown = e => { if (e.button === 0 && !e.target.closest('button')) window.chrome?.webview?.postMessage('drag'); };
   $main.querySelectorAll('[data-ov]').forEach(bt => bt.onclick = () => window.chrome?.webview?.postMessage(bt.dataset.ov));
   $main.querySelectorAll('[data-ot]').forEach(bt => bt.onclick = () => { view.ovTab = bt.dataset.ot; draw(); });
   $main.querySelectorAll('[data-art]').forEach(bt => bt.onclick = () => { view.noArt = bt.dataset.art === 'off'; draw(); });
 }
-if (OVERLAY) document.body.classList.add('ov');
+if (OVERLAY) {
+  document.body.classList.add('ov');
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) livePoll(); });   // just opened: don't wait for the next round
+}
 
 window.KRM = { load, fights, draw, setView: v => { view = v; draw(); } };
 draw();
@@ -2089,11 +2711,11 @@ if (window.parent !== window) window.addEventListener('message', e => {
   if (e.source !== window.parent || !d || d.type !== 'krmeter-log' || typeof d.text !== 'string' || typeof d.name !== 'string') return;
   const name = d.name.slice(0, 160);
   try { load(name, d.text); } catch (err) { alert(`${name}: ${err.message}`); return; }
-  view = { page: 'fight', fight: name, mode: 'dealt', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, listQ: view.listQ, listPage: view.listPage };
+  view = { page: 'fight', fight: name, mode: 'dealt', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, ownDmg: view.ownDmg, listQ: view.listQ, listPage: view.listPage };
   draw();
 });
 if (window.parent !== window) tellHost();
-(ASSETS ? Promise.resolve() : poll()).then(() => { if (SERVER.on) { document.querySelector('label.btn').hidden = true; setInterval(poll, 4000); setInterval(livePoll, 1000); livePoll(); } });
+(ASSETS ? Promise.resolve() : poll()).then(() => { if (SERVER.on) { document.querySelector('label.btn').hidden = true; setInterval(() => { if (!polling) poll(); }, 4000); setInterval(livePoll, 1000); livePoll(); } });
 </script>
 </body>
 </html>
