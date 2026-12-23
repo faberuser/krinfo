@@ -1,16 +1,21 @@
 "use client"
 
 import { Loader2, Search } from "lucide-react"
-import { useRouter } from "next/navigation"
-import { useEffect, useState, useTransition } from "react"
-import { SEARCH_CHARS, cleanSearch, meterPath } from "@/app/balance/meter/components/meter-path"
+import { useEffect, useEffectEvent, useState, useTransition } from "react"
+import { SEARCH_CHARS, cleanSearch } from "@/app/balance/meter/components/meter-path"
 import { Input } from "@/components/ui/input"
 
 const TYPING_MS = 300
 
-/** Searches all fights on the server, shortly after the typing stops. `query` is the search now shown. */
-export default function FightSearch({ query }: { query: string }) {
-	const router = useRouter()
+interface FightSearchProps {
+	/** The search now shown. */
+	query: string
+	/** Goes to the fights that match. */
+	onSearch: (query: string) => void
+}
+
+/** Searches all fights on the server, shortly after the typing stops. */
+export default function FightSearch({ query, onSearch }: FightSearchProps) {
 	const [searching, startSearch] = useTransition()
 	const [text, setText] = useState(query)
 	/** The search last asked for. */
@@ -27,15 +32,17 @@ export default function FightSearch({ query }: { query: string }) {
 		}
 	}
 
+	const search = useEffectEvent(onSearch)
+
 	useEffect(() => {
 		const next = cleanSearch(text)
 		if (next === asked) return
 		const timer = window.setTimeout(() => {
 			setAsked(next)
-			startSearch(() => router.replace(meterPath(next), { scroll: false }))
+			startSearch(() => search(next))
 		}, TYPING_MS)
 		return () => window.clearTimeout(timer)
-	}, [text, asked, router])
+	}, [text, asked])
 
 	return (
 		<label className="flex max-w-sm items-center gap-2 rounded-md border px-2" aria-busy={searching}>
