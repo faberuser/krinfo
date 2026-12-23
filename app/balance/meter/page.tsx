@@ -1,26 +1,55 @@
 import Shell from "@/app/balance/components/shell"
-import { requireMember } from "@/lib/balance/session"
+import MeterBoard from "@/app/balance/meter/components/meter-board"
+import { meterPath, readMeterParams } from "@/app/balance/meter/components/meter-path"
+import { balanceConfig } from "@/lib/balance/config"
+import { METER_LIMITS } from "@/lib/balance/meter"
+import { balanceStore, requireMember } from "@/lib/balance/session"
+import { canEdit } from "@/lib/balance/status"
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || ""
 
+interface MeterPageProps {
+	searchParams: Promise<Record<string, string | string[] | undefined>>
+}
+
 // The KR Meter's own log viewer, kept as one static page in public/meter-viewer. It reads the log in the
-// browser and draws hero and skill icons from this site's game art. Nothing is uploaded.
-export default async function MeterPage() {
-	const user = await requireMember("/balance/meter")
+// browser and draws hero and skill icons from this site's game art. Fights come from the KR Meter app
+// (uploaded with a key made here) or from a file the person opens.
+export default async function MeterPage({ searchParams }: MeterPageProps) {
+	const asked = readMeterParams(await searchParams)
+	const user = await requireMember(meterPath(asked.query, asked.page))
+	const store = balanceStore().meter
+	const { logs, total, page, pages } = store.page(asked)
 	const assets = `${basePath}/kingsraid-data/assets/`
 	return (
 		<Shell
 			user={user}
 			active="/balance/meter"
 			title="Meter"
-			description="Open a KR Meter log to see the fight: damage per hero and skill, buffs, modifiers and a timeline. The file stays on your computer."
+			description="Fights recorded with KR Meter: damage per hero and skill, buffs, modifiers and a timeline. Connect your meter to upload them as you play, or open a log file."
 		>
-			<iframe
-				src={`${basePath}/meter-viewer/index.html?assets=${encodeURIComponent(assets)}`}
-				title="KR Meter log viewer"
-				// No allow-same-origin: the viewer runs in its own origin, away from the balance board's session.
-				sandbox="allow-scripts allow-modals"
-				className="w-full h-[calc(100svh-14rem)] min-h-[480px] rounded-lg border"
+			<MeterBoard
+				logs={logs}
+				total={total}
+				page={page}
+				pages={pages}
+				query={asked.query}
+				any={total > 0 || (asked.query !== "" && store.page({}).total > 0)}
+				meter={
+					canEdit(user)
+						? {
+								keys: store.keys(user.id),
+								usage: store.usage(user.id),
+								storageLimit: METER_LIMITS.storedBytes,
+							}
+						: null
+				}
+				userId={user.id}
+				isOwner={user.role === "owner"}
+				siteUrl={balanceConfig()!.siteUrl}
+				basePath={basePath}
+				viewerSrc={`${basePath}/meter-viewer/index.html?assets=${encodeURIComponent(assets)}`}
+				now={new Date().getTime()}
 			/>
 		</Shell>
 	)

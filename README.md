@@ -236,6 +236,18 @@ editors can post their own. Only a post's author, approvers and owners can chang
 Files can be of any type, up to 95 MB each, because Cloudflare's free plan stops uploads over 100 MB. A reverse proxy in front of
 the site may have a lower limit of its own. Files aren't scanned for viruses.
 
+### Meter
+
+The **Meter** tab opens fights recorded with the KR Meter app. An editor can connect their meter to upload each fight when the
+battle ends: **Connect KR Meter** makes a link to paste into the app's setup, which works once, for 10 minutes. The app gets a key
+that can only upload fights for that person, and **Disconnect** stops it. Everyone on the team can open the fights; the uploader and
+owners can delete them, and deleting is final. When a stage has several waves, the meter sends the fight again after each
+one, and the new copy takes the place of the old one.
+
+The tab lists 50 fights per page, newest first, and the search looks through all of them. Each person can store up to 1 GB of
+fights, counted packed. After that, new uploads are refused until they delete some; nothing is deleted automatically. One fight can be
+at most 30 MB unpacked.
+
 ### Discord posts
 
 [epis-bot](https://github.com/faberuser/epis-bot) can post new changes, change requests, approvals and server updates in a
@@ -259,8 +271,9 @@ deployment fails; the next successful one includes it. Owners can undo a wrong m
 Data is kept in `data/balance.sqlite3` (the `balance-data` volume in Docker; `BALANCE_DB_PATH` overrides the path). A copy is made
 in `data/backups` before each day's first change, and the last 14 are kept. They are on the same disk, so also copy them elsewhere.
 
-Uploads are in `data/images` (Data tab and comments) and `data/files` (Tools tab). The daily copies **don't include them**, so copy
-those folders too. Uploads that nothing uses any more are deleted after a day.
+Uploads are in `data/images` (Data tab and comments), `data/files` (Tools tab) and `data/meter-logs` (Meter tab). The daily copies **don't include them**, so copy
+those folders too. Images and files that nothing uses any more are deleted after a day. Fights
+are never deleted automatically: they stay until someone deletes them, up to 1 GB per person.
 
 Run its tests with `bun run test:balance`.
 

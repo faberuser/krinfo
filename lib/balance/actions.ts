@@ -177,6 +177,28 @@ export async function deleteToolAction(form: FormData) {
 	return perform((store, userId) => store.tools.delete(userId, Number(text(form, "id"))), false)
 }
 
+/** A one-time code for the Meter tab's connect link. The page builds the link around it. */
+export async function meterConnectAction(): Promise<ActionState & { code?: string }> {
+	let code: string | undefined
+	const state = await perform((store, userId) => {
+		code = store.meter.connectCode(userId)
+	})
+	return { ...state, code }
+}
+
+export async function revokeMeterKeyAction(form: FormData) {
+	return perform((store, userId) => store.meter.revokeKey(userId, Number(text(form, "id"))))
+}
+
+export async function deleteMeterLogsAction(form: FormData) {
+	return perform((store, userId) => {
+		const ids = text(form, "ids").split(",")
+		if (!ids.length || ids.length > 500 || !ids.every((id) => /^[0-9a-f]{32}$/.test(id)))
+			throw new BalanceError("Nothing was selected.")
+		store.meter.deleteLogs(userId, ids)
+	})
+}
+
 export async function signOutAction() {
 	const jar = await cookies()
 	const token = jar.get(SESSION_COOKIE)?.value
