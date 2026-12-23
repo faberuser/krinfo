@@ -1343,9 +1343,10 @@ function drawPage() {
   const f = fights.find(x => x.file === view.fight);
   if (!f) { view = { page: 'list', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, ownDmg: view.ownDmg }; return drawPage(); }
   const title = (f.boss?.name || `Dungeon ${f.raw.chapter}-${f.raw.dungeon}`) + (f.file === LIVE_NAME ? ' (live)' : '');
-  if (f.stub) { crumb.innerHTML = `/ <b>${esc(title)}</b>`; return openStub(f); }
-  if (view.page === 'fight') { crumb.innerHTML = `/ <b>${esc(title)}</b>`; return drawFight(f); }
-  crumb.innerHTML = `/ ${esc(title)} / <b>${esc(f.units.get(view.uid)?.name || '?')}</b>`;
+  const by = f.by ? ` · uploaded by ${esc(f.by)}` : '';   // krinfo says who, for shared fights
+  if (f.stub) { crumb.innerHTML = `/ <b>${esc(title)}</b>${by}`; return openStub(f); }
+  if (view.page === 'fight') { crumb.innerHTML = `/ <b>${esc(title)}</b>${by}`; return drawFight(f); }
+  crumb.innerHTML = `/ ${esc(title)} / <b>${esc(f.units.get(view.uid)?.name || '?')}</b>${by}`;
   drawHero(f, f.units.get(view.uid));
 }
 
@@ -3015,6 +3016,7 @@ if (window.parent !== window) window.addEventListener('message', e => {
   if (e.source !== window.parent || !d || d.type !== 'krmeter-log' || typeof d.text !== 'string' || typeof d.name !== 'string') return;
   const name = d.name.slice(0, 160);
   try { load(name, d.text); } catch (err) { alert(`${name}: ${err.message}`); return; }
+  if (typeof d.by === 'string') fights.find(f => f.file === name).by = d.by.slice(0, 100);
   view = { page: 'fight', fight: name, mode: 'dealt', noArt: view.noArt, bdMode: view.bdMode, mergePartners: view.mergePartners, ownDmg: view.ownDmg, listQ: view.listQ, listPage: view.listPage };
   draw();
 });

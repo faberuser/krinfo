@@ -244,7 +244,10 @@ that can only upload fights for that person, and **Disconnect** stops it. Everyo
 owners can delete them, and deleting is final. When a stage has several waves, the meter sends the fight again after each
 one, and the new copy takes the place of the old one.
 
-The tab lists 50 fights per page, newest first, and the search looks through all of them. Each person can store up to 1 GB of
+The tab lists 50 fights per page. Search, the filters (mode, boss, hero, result and uploader) and sorting go through all of them, and
+are part of the address, so a filtered list can be shared. A log file opened from the computer isn't uploaded: only that person sees it.
+
+Each person can store up to 1 GB of
 fights, counted packed. After that, new uploads are refused until they delete some; nothing is deleted automatically. One fight can be
 at most 30 MB unpacked.
 

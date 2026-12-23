@@ -13,6 +13,7 @@ import {
 	type MeterLog,
 	type MeterSummary,
 } from "@/lib/balance/meter"
+import type { MeterChoices, MeterFilters, MeterMode } from "@/lib/balance/meter-filters"
 import { readMeterLog } from "@/lib/balance/meter-worker"
 import type { BalanceUser } from "@/lib/balance/types"
 
@@ -58,6 +59,26 @@ SELECT l.rowid AS n, concat_ws(char(10),
 	(SELECT group_concat(value, char(10)) FROM json_each(l.summary, '$.heroes'))
 ) AS text
 FROM meter_logs l JOIN users u ON u.id = l.user_id`
+
+/** Same as meterMode, which the list uses to name them. */
+const CHAPTER = "json_extract(l.summary, '$.chapter')"
+const MODE_CHAPTERS: Record<MeterMode, string> = {
+	worldboss: `${CHAPTER} BETWEEN 7001 AND 7009`,
+	conquest: `${CHAPTER} = 9900`,
+	raid: `${CHAPTER} = 10`,
+	dungeon: `${CHAPTER} NOT BETWEEN 7001 AND 7009 AND ${CHAPTER} NOT IN (10, 9900)`,
+}
+
+/** Fights that are equal here go by upload, the newest first. */
+const ORDER: Record<MeterFilters["sort"], string> = {
+	newest: "l.created_at DESC",
+	oldest: "l.created_at, l.rowid",
+	played: "json_extract(l.summary, '$.date') DESC",
+	longest: "json_extract(l.summary, '$.durationMs') DESC",
+	shortest: "json_extract(l.summary, '$.durationMs')",
+	// Unknown enemies last.
+	boss: "json_extract(l.summary, '$.boss') = '', json_extract(l.summary, '$.boss') COLLATE NOCASE",
+}
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
 
@@ -297,10 +318,19 @@ export class MeterStore {
 	}
 
 	/**
-	 * One page of the fights, the newest first. Every word of `query` must be somewhere in the boss,
-	 * the date, the uploader, the heroes or the mode's numbers, as in "7004-1".
+	 * One page of the fights that match every filter. Every word of `query` must be somewhere in the
+	 * boss, the date, the uploader, the heroes or the mode's numbers, as in "7004-1".
 	 */
-	page({ query = "", page = 1 }: { query?: string; page?: number }): {
+	page({
+		query = "",
+		mode,
+		boss,
+		hero,
+		result,
+		uploader,
+		sort = "newest",
+		page = 1,
+	}: Partial<MeterFilters> & { page?: number }): {
 		logs: MeterLog[]
 		total: number
 		page: number
@@ -315,22 +345,54 @@ export class MeterStore {
 			found.push(`(${forms.map(() => "text LIKE ? ESCAPE '\\'").join(" OR ")})`)
 			params.push(...forms.map((form) => `%${form.replace(/[\\%_]/g, "\\$&")}%`))
 		}
-		const from = found.length
-			? `WITH searched AS MATERIALIZED (${SEARCHED}) SELECT n FROM searched WHERE ${found.join(" AND ")}`
-			: "SELECT rowid AS n FROM meter_logs"
-		const { total } = this.get<{ total: number }>(`SELECT count(*) AS total FROM (${from})`, ...params)!
+		const wanted: string[] = []
+		if (found.length)
+			wanted.push(
+				`l.rowid IN (WITH searched AS MATERIALIZED (${SEARCHED}) SELECT n FROM searched WHERE ${found.join(" AND ")})`,
+			)
+		if (mode) wanted.push(`(${MODE_CHAPTERS[mode]})`)
+		const only = (condition: string, value: string | null | undefined) => {
+			if (!value) return
+			wanted.push(condition)
+			params.push(value)
+		}
+		only("json_extract(l.summary, '$.boss') = ?", boss)
+		only("EXISTS (SELECT 1 FROM json_each(l.summary, '$.heroes') WHERE value = ?)", hero)
+		only("json_extract(l.summary, '$.result') = ?", result)
+		only("l.user_id = ?", uploader)
+		const where = wanted.length ? `WHERE ${wanted.join(" AND ")}` : ""
+		const { total } = this.get<{ total: number }>(`SELECT count(*) AS total FROM meter_logs l ${where}`, ...params)!
 		const pages = Math.max(1, Math.ceil(total / METER_LIMITS.pageSize))
 		const shown = Math.min(Math.max(Math.trunc(page) || 1, 1), pages)
 		const logs = this.all<LogRow>(
 			`SELECT l.id, l.name, l.user_id, u.name AS uploader, l.created_at, l.size, l.summary
 			FROM meter_logs l JOIN users u ON u.id = l.user_id
-			${found.length ? `WHERE l.rowid IN (${from})` : ""}
-			ORDER BY l.created_at DESC, l.rowid DESC LIMIT ? OFFSET ?`,
+			${where}
+			ORDER BY ${ORDER[sort]}, l.created_at DESC, l.rowid DESC LIMIT ? OFFSET ?`,
 			...params,
 			METER_LIMITS.pageSize,
 			(shown - 1) * METER_LIMITS.pageSize,
 		).map(toLog)
 		return { logs, total, page: shown, pages }
+	}
+
+	/** The bosses, heroes and uploaders of all fights, by name. */
+	choices(): MeterChoices {
+		const names = (sql: string) => this.all<{ name: string }>(sql).map(({ name }) => name)
+		return {
+			bosses: names(
+				`SELECT DISTINCT json_extract(summary, '$.boss') AS name FROM meter_logs
+				WHERE json_extract(summary, '$.boss') <> '' ORDER BY name COLLATE NOCASE`,
+			),
+			heroes: names(
+				`SELECT DISTINCT h.value AS name FROM meter_logs l, json_each(l.summary, '$.heroes') h
+				WHERE h.value <> '' ORDER BY h.value COLLATE NOCASE`,
+			),
+			uploaders: this.all<{ id: string; name: string }>(
+				`SELECT id, name FROM users WHERE id IN (SELECT user_id FROM meter_logs)
+				ORDER BY name COLLATE NOCASE, id`,
+			),
+		}
 	}
 
 	log(id: string): MeterLog | null {
