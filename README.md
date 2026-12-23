@@ -245,7 +245,9 @@ owners can delete them, and deleting is final. A fight uploaded again takes the 
 earlier copy.
 
 The tab lists 50 fights per page. Search, the filters (mode, boss, hero, result and uploader) and sorting go through all of them, and
-are part of the address, so a filtered list can be shared. A log file opened from the computer isn't uploaded: only that person sees it.
+are part of the address, so a filtered list can be shared. Files that an editor opens with
+**Open logs** are uploaded too, with their name as the uploader, and need no connected meter. Viewers can't upload: only they see what they
+open.
 
 Each person can store up to 1 GB of
 fights, counted packed. After that, new uploads are refused until they delete some; nothing is deleted automatically. One fight can be

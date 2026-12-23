@@ -215,18 +215,19 @@ export class MeterStore {
 	}
 
 	/**
-	 * Whether this log may be added: the meter is still connected, its person can still edit and has
+	 * Whether this log may be added: the meter is still connected (if it came from one), its person can still edit and has
 	 * room, not counting the `replaced` bytes it takes the place of. Answers the copy already kept,
 	 * if there is one.
 	 */
-	private checkUpload(userId: string, keyId: number, sha: string, size: number, replaced: number): string | null {
-		if (!this.get("SELECT id FROM meter_keys WHERE id = ? AND user_id = ?", keyId, userId))
-			throw new MeterError(NOT_CONNECTED, 401)
-		try {
-			this.board.actor(userId)
-		} catch (error) {
-			throw isBalanceError(error) ? new MeterError(NOT_CONNECTED, 401) : error
-		}
+	private checkUpload(
+		userId: string,
+		keyId: number | null,
+		sha: string,
+		size: number,
+		replaced: number,
+	): string | null {
+		if (keyId === null) this.board.actor(userId)
+		else this.checkKey(userId, keyId)
 		const old = this.get<{ id: string }>("SELECT id FROM meter_logs WHERE user_id = ? AND sha256 = ?", userId, sha)
 		if (old) return old.id
 		if (this.usage(userId).bytes - replaced + size > METER_LIMITS.storedBytes)
@@ -235,6 +236,17 @@ export class MeterStore {
 				507,
 			)
 		return null
+	}
+
+	/** Refuse a meter that was disconnected, or whose person can't edit any more. */
+	private checkKey(userId: string, keyId: number) {
+		if (!this.get("SELECT id FROM meter_keys WHERE id = ? AND user_id = ?", keyId, userId))
+			throw new MeterError(NOT_CONNECTED, 401)
+		try {
+			this.board.actor(userId)
+		} catch (error) {
+			throw isBalanceError(error) ? new MeterError(NOT_CONNECTED, 401) : error
+		}
 	}
 
 	/** An earlier save of a fight: the meter gives every fight its own file name, with its start time. */
@@ -251,11 +263,12 @@ export class MeterStore {
 	/**
 	 * Keep an uploaded log, packed as it came. The same file uploaded again by the same person is
 	 * not kept twice: the answer is the copy already there. A fight that was saved again after its
-	 * next wave takes the place, and the id, of what was kept of it.
+	 * next wave takes the place, and the id, of what was kept of it. `keyId` is null for an upload
+	 * from the Meter tab itself, which needs no meter.
 	 */
 	async addLog(
 		userId: string,
-		keyId: number,
+		keyId: number | null,
 		name: string,
 		packed: Buffer,
 		now = Date.now(),
