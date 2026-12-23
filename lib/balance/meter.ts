@@ -30,12 +30,15 @@ export const METER_LIMITS = {
 export interface MeterSummary {
 	/** When the fight was played, as the meter wrote it (the player's local time). */
 	date: string
+	/** From the first wave or hit to the last hit or the end of the last wave. */
 	durationMs: number
 	/** The meter's names for the mode, e.g. chapter 7004 = World Boss 3. */
 	chapter: number
 	dungeon: number
 	difficulty: number
 	end: string
+	/** How it went, or "" when the log doesn't say. */
+	result: "win" | "loss" | "time" | "left" | ""
 	boss: string
 	heroes: string[]
 	app: string

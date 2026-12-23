@@ -70,6 +70,9 @@ const duration = (ms: number) => {
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 }
 
+/** The viewer's words for how a fight went. */
+const RESULTS = { "win": "Win", "loss": "Loss", "time": "Time up", "left": "Left", "": "" }
+
 /** Shared fights, connecting a meter, and the viewer they open in. */
 export default function MeterBoard({
 	logs,
@@ -135,11 +138,7 @@ export default function MeterBoard({
 												</span>{" "}
 												<span className="text-muted-foreground text-xs">
 													{log.summary.chapter}-{log.summary.dungeon}
-													{log.summary.end &&
-													log.summary.end !== "win" &&
-													log.summary.end !== "clear"
-														? ` · ${log.summary.end}`
-														: ""}
+													{RESULTS[log.summary.result] && ` · ${RESULTS[log.summary.result]}`}
 												</span>
 											</td>
 											<td className="text-muted-foreground px-3 py-2">

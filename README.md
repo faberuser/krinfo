@@ -241,7 +241,8 @@ the site may have a lower limit of its own. Files aren't scanned for viruses.
 The **Meter** tab opens fights recorded with the KR Meter app. An editor can connect their meter to upload each fight when the
 battle ends: **Connect KR Meter** makes a link to paste into the app's setup, which works once, for 10 minutes. The app gets a key
 that can only upload fights for that person, and **Disconnect** stops it. Everyone on the team can open the fights; the uploader and
-owners can delete them, and deleting is final.
+owners can delete them, and deleting is final. When a stage has several waves, the meter sends the fight again after each
+one, and the new copy takes the place of the old one.
 
 The tab lists 50 fights per page, newest first, and the search looks through all of them. Each person can store up to 1 GB of
 fights, counted packed. After that, new uploads are refused until they delete some; nothing is deleted automatically. One fight can be

@@ -37,10 +37,51 @@ function isMeterLog(log) {
 		Array.isArray(log.units) &&
 		log.units.every(isObject) &&
 		["hits", "casts", "waves"].every((name) => isRows(log[name])) &&
-		["buffs", "links", "mlabs", "srcs"].every((name) => !log[name] || isRows(log[name])) &&
+		["buffs", "links", "mlabs", "srcs", "psets", "msets"].every((name) => !log[name] || isRows(log[name])) &&
 		["bsets", "hitCols"].every((name) => !log[name] || Array.isArray(log[name])) &&
 		(Array.isArray(log.states) || !log.hits.some((hit) => hit[8] >= 0))
 	)
+}
+
+/** The first and last moment of a fight. "endMs" is only the end of the last wave that ended: 0, or too early, when the player left. */
+function duration(log) {
+	let first = Infinity
+	let last = int(log.endMs)
+	for (const wave of log.waves) first = Math.min(first, int(wave[0]))
+	for (const hit of log.hits) {
+		first = Math.min(first, int(hit[0]))
+		last = Math.max(last, int(hit[0]))
+	}
+	return first < last ? last - first : 0
+}
+
+/** How it went, as the viewer has it. "winner" is the team that won the last wave, from meter 0.1.29 on. */
+function result(log, boss) {
+	const over = !log.waves.length || log.waves.length >= int(log.waves.at(-1)[1])
+	if (Number.isFinite(log.winner)) {
+		if (log.left) return "left"
+		if (log.winner === 0) return over ? "win" : "left"
+		return log.end === "timeout" ? "time" : "loss"
+	}
+	if (log.end === "timeout") return "time"
+	if (log.end === "abandoned" || log.end === "quit") return "left"
+	if (log.end !== "ended" || !over) return ""
+	// Older logs: who was dead at the end.
+	const hp = new Map()
+	for (const hit of log.hits) hp.set(hit[2], hit[10])
+	const mine = log.units.filter((unit) => unit.team === 0 && unit.hero && !unit.summoner)
+	if (mine.length && mine.every((unit) => hp.get(unit.uid) <= 0)) return "loss"
+	return boss && hp.get(boss.uid) <= 0 ? "win" : ""
+}
+
+/** The boss the fight was about, as the viewer picks it: the one that took the most damage. Without a boss, the enemy that did. */
+function mainEnemy(log) {
+	const taken = new Map()
+	for (const hit of log.hits) taken.set(hit[2], (taken.get(hit[2]) ?? 0) + int(hit[6]))
+	const damage = (unit) => taken.get(unit.uid) ?? 0
+	return log.units
+		.filter((unit) => unit.team === 1 && !unit.summoner)
+		.sort((a, b) => (b.boss ? 1 : 0) - (a.boss ? 1 : 0) || damage(b) - damage(a) || int(b.maxHp) - int(a.maxHp))[0]
 }
 
 function read() {
@@ -59,9 +100,7 @@ function read() {
 	}
 	if (!isMeterLog(log))
 		return { refused: "This isn't a KR Meter log, or it comes from a meter this site doesn't know." }
-	const boss =
-		log.units.find((unit) => unit.boss && unit.team === 1) ??
-		log.units.filter((unit) => unit.team === 1).sort((a, b) => int(b.maxHp) - int(a.maxHp))[0]
+	const boss = mainEnemy(log)
 	const heroes = log.units
 		.filter((unit) => unit.team === 0 && int(unit.hero) > 0 && !unit.summoner)
 		.map((unit) => realName(text(unit.name, 40)))
@@ -71,11 +110,12 @@ function read() {
 		rawSize: raw.length,
 		summary: {
 			date: text(log.date, 30),
-			durationMs: int(log.endMs),
+			durationMs: duration(log),
 			chapter: int(log.chapter),
 			dungeon: int(log.dungeon),
 			difficulty: int(log.difficulty),
 			end: text(log.end, 20),
+			result: result(log, boss),
 			boss: boss ? realName(text(boss.name, 60)) : "",
 			heroes,
 			app: text(log.app, 40),

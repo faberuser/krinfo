@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS meter_logs (
 	UNIQUE (user_id, sha256)
 );
 CREATE INDEX IF NOT EXISTS meter_logs_created ON meter_logs (created_at);
+CREATE INDEX IF NOT EXISTS meter_logs_name ON meter_logs (user_id, name);
 `
 
 // What a search looks in, one thing per line. Words have no spaces, so none can match across two.
@@ -194,9 +195,10 @@ export class MeterStore {
 
 	/**
 	 * Whether this log may be added: the meter is still connected, its person can still edit and has
-	 * room. Answers the copy already kept, if there is one.
+	 * room, not counting the `replaced` bytes it takes the place of. Answers the copy already kept,
+	 * if there is one.
 	 */
-	private checkUpload(userId: string, keyId: number, sha: string, size: number): string | null {
+	private checkUpload(userId: string, keyId: number, sha: string, size: number, replaced: number): string | null {
 		if (!this.get("SELECT id FROM meter_keys WHERE id = ? AND user_id = ?", keyId, userId))
 			throw new MeterError(NOT_CONNECTED, 401)
 		try {
@@ -206,7 +208,7 @@ export class MeterStore {
 		}
 		const old = this.get<{ id: string }>("SELECT id FROM meter_logs WHERE user_id = ? AND sha256 = ?", userId, sha)
 		if (old) return old.id
-		if (this.usage(userId).bytes + size > METER_LIMITS.storedBytes)
+		if (this.usage(userId).bytes - replaced + size > METER_LIMITS.storedBytes)
 			throw new MeterError(
 				`Your uploaded fights take up all of your ${METER_LIMITS.storedBytes / 1024 ** 3} GB. Delete old fights on the Meter tab to make room.`,
 				507,
@@ -214,9 +216,21 @@ export class MeterStore {
 		return null
 	}
 
+	/** An earlier save of a fight: the meter gives every fight its own file name, with its start time. */
+	private earlierSave(userId: string, name: string, date?: string): { id: string; packed_size: number } | undefined {
+		return this.get(
+			`SELECT id, packed_size FROM meter_logs
+			WHERE user_id = ? AND name = ? AND coalesce(json_extract(summary, '$.date') = ?, 1)`,
+			userId,
+			name,
+			date ?? null,
+		)
+	}
+
 	/**
 	 * Keep an uploaded log, packed as it came. The same file uploaded again by the same person is
-	 * not kept twice: the answer is the copy already there.
+	 * not kept twice: the answer is the copy already there. A fight that was saved again after its
+	 * next wave takes the place, and the id, of what was kept of it.
 	 */
 	async addLog(
 		userId: string,
@@ -228,25 +242,46 @@ export class MeterStore {
 		if (packed.length > METER_LIMITS.packedBytes) throw new BalanceError("This log is too big.")
 		const sha = createHash("sha256").update(packed).digest("hex")
 		// Refuse what can be refused before the work of reading it.
-		const kept = this.checkUpload(userId, keyId, sha, packed.length)
+		const file = cleanName(name)
+		const before = this.earlierSave(userId, file)?.packed_size ?? 0
+		const kept = this.checkUpload(userId, keyId, sha, packed.length, before)
 		if (kept) return { id: kept, duplicate: true }
 		const { summary, rawSize } = await readMeterLog(packed)
-		const id = randomBytes(16).toString("hex")
+		let id = randomBytes(16).toString("hex")
+		const arrived = this.logPath(id)
 		let old: string | null = null
 		let saved = false
 		try {
 			await mkdir(this.folder, { recursive: true })
-			await writeFile(this.logPath(id), packed)
+			await writeFile(arrived, packed)
 			this.board.write(() => {
 				// Again: the meter can be disconnected, or the same log arrive twice, in the meantime.
-				old = this.checkUpload(userId, keyId, sha, packed.length)
+				const earlier = this.earlierSave(userId, file, summary.date)
+				old = this.checkUpload(userId, keyId, sha, packed.length, earlier?.packed_size ?? 0)
 				if (old) return
+				if (earlier) {
+					this.run(
+						`UPDATE meter_logs SET key_id = ?, sha256 = ?, size = ?, packed_size = ?, summary = ?, created_at = ?
+						WHERE id = ?`,
+						keyId,
+						sha,
+						rawSize,
+						packed.length,
+						JSON.stringify(summary),
+						now,
+						earlier.id,
+					)
+					// Last, so that the row stays as it was if this fails.
+					fs.renameSync(arrived, this.logPath(earlier.id))
+					id = earlier.id
+					return
+				}
 				this.run(
 					"INSERT INTO meter_logs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 					id,
 					userId,
 					keyId,
-					cleanName(name),
+					file,
 					sha,
 					rawSize,
 					packed.length,
@@ -256,7 +291,7 @@ export class MeterStore {
 			})
 			saved = !old
 		} finally {
-			if (!saved) await rm(this.logPath(id), { force: true })
+			if (!saved) await rm(arrived, { force: true })
 		}
 		return old ? { id: old, duplicate: true } : { id, duplicate: false }
 	}
@@ -322,7 +357,13 @@ export class MeterStore {
 			}
 			return out
 		})
-		for (const id of gone) fs.rmSync(this.logPath(id), { force: true })
+		for (const id of gone)
+			try {
+				fs.rmSync(this.logPath(id), { force: true })
+			} catch (error) {
+				// The fight is gone from the list all the same; the other files still have to go.
+				console.error("Deleting a meter log failed:", error)
+			}
 	}
 }
 

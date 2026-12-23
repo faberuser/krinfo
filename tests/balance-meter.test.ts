@@ -30,7 +30,7 @@ const fight = (change: Record<string, unknown> = {}) =>
 			],
 			hits: [],
 			casts: [],
-			waves: [],
+			waves: [[2500, 1]],
 			...change,
 		}),
 	)
@@ -124,11 +124,12 @@ describe("uploaded fights", () => {
 		expect(log.uploaderName).toBe("editor")
 		expect(log.summary).toEqual({
 			date: "2026-12-20 19:44:04",
-			durationMs: 211500,
+			durationMs: 209000,
 			chapter: 7004,
 			dungeon: 1,
 			difficulty: 0,
 			end: "timeout",
+			result: "time",
 			boss: "Xanadus",
 			heroes: ["Maya"],
 			app: "KR Meter 0.1.24",
@@ -144,6 +145,71 @@ describe("uploaded fights", () => {
 		expect(both[0].id).toBe(both[1].id)
 		expect(await send()).toEqual({ id: both[0].id, duplicate: true })
 		expect(stored()).toBe(1)
+	})
+
+	test("take the place of an earlier save of the same fight", async () => {
+		const { keyId } = connect()
+		const first = await board.meter.addLog("editor", keyId, "a.json", fight(), 1)
+		const later = fight({ endMs: 402500 })
+		expect(await board.meter.addLog("editor", keyId, "a.json", later, 2)).toEqual({
+			id: first.id,
+			duplicate: false,
+		})
+		expect(board.meter.log(first.id)).toMatchObject({ uploadedAt: 2, summary: { durationMs: 400000 } })
+		expect(fs.readFileSync(board.meter.logPath(first.id)).equals(later)).toBe(true)
+		expect(board.meter.usage("editor")).toEqual({ bytes: later.length, count: 1 })
+		expect(stored()).toBe(1)
+		// Another start, another name and another person are other fights.
+		await board.meter.addLog("editor", keyId, "a.json", fight({ date: "2026-12-21 10:00:00" }))
+		await board.meter.addLog("editor", keyId, "b.json", fight({ endMs: 5000 }))
+		await board.meter.addLog("other", connect("other").keyId, "a.json", fight({ endMs: 6000 }))
+		expect(board.meter.page({}).total).toBe(4)
+		expect(stored()).toBe(4)
+	})
+
+	test("can be replaced when there is no room for one more", async () => {
+		const { keyId } = connect()
+		const first = await board.meter.addLog("editor", keyId, "a.json", fight())
+		METER_LIMITS.storedBytes = fight().length + 20
+		const again = await board.meter.addLog("editor", keyId, "a.json", fight({ endMs: 402500 }))
+		expect(again).toEqual({ id: first.id, duplicate: false })
+		// The same name, but another fight: that one needs room.
+		const other = board.meter.addLog("editor", keyId, "a.json", fight({ date: "2026-12-21 10:00:00" }))
+		await expect(other).rejects.toMatchObject({ status: 507 })
+		expect(stored()).toBe(1)
+	})
+
+	test("list how long the fight was and how it went", async () => {
+		const { keyId } = connect()
+		let n = 0
+		const summary = async (change: Record<string, unknown>) => {
+			const { id } = await board.meter.addLog("editor", keyId, `${n++}`, fight(change))
+			return board.meter.log(id)!.summary
+		}
+		const hit = (ms: number, target: number, hp: number) => [ms, 1, target, 3, 0, 0, 5, 0, -1, 0, hp]
+		// The player left in the first wave, or in a later one: "endMs" is 0 or the end of an earlier wave.
+		const hits = [hit(1500, 3, 90), hit(61500, 3, 50)]
+		expect(await summary({ end: "abandoned", endMs: 0, hits })).toMatchObject({ durationMs: 60000, result: "left" })
+		expect(await summary({ endMs: 30000, hits })).toMatchObject({ durationMs: 60000 })
+		expect(await summary({ endMs: 0, waves: [] })).toMatchObject({ durationMs: 0 })
+		// The game's own verdict, from meter 0.1.29 on.
+		const ended = { end: "ended" }
+		expect((await summary({ ...ended, winner: 0 })).result).toBe("win")
+		expect((await summary({ ...ended, winner: 0, waves: [[0, 3]] })).result).toBe("left")
+		expect((await summary({ ...ended, winner: 0, left: 1 })).result).toBe("left")
+		expect((await summary({ ...ended, winner: 1 })).result).toBe("loss")
+		expect((await summary({ end: "timeout", winner: 1 })).result).toBe("time")
+		// With several bosses it is about the one that took the most damage.
+		const boss = (uid: number, name: string) => ({ uid, name, team: 1, boss: 1, summoner: 0, maxHp: 1 })
+		const units = [boss(7, "Left Hand"), boss(3, "Apocalypsion"), { uid: 1, name: "Maya", hero: 14, team: 0 }]
+		expect(await summary({ ...ended, units, hits: [hit(1, 3, 9), hit(2, 3, 0), hit(3, 7, 9)] })).toMatchObject({
+			boss: "Apocalypsion",
+			result: "win",
+		})
+		// Older logs: who was dead at the end.
+		expect((await summary({ ...ended, hits: [hit(1, 3, 0)] })).result).toBe("win")
+		expect((await summary({ ...ended, hits: [hit(1, 3, 9), hit(2, 1, 0)] })).result).toBe("loss")
+		expect((await summary({ ...ended, hits: [hit(1, 3, 9)] })).result).toBe("")
 	})
 
 	test("must be a meter log that the viewer can open", async () => {
@@ -172,6 +238,8 @@ describe("uploaded fights", () => {
 			{ links: [null] },
 			{ buffs: {} },
 			{ hitCols: 1 },
+			{ psets: [1] },
+			{ msets: {} },
 			// A hit in a state, without the list of states.
 			{ hits: [[0, 1, 2, 3, 0, 0, 5, 0, 0]] },
 		])
@@ -223,7 +291,9 @@ describe("uploaded fights", () => {
 		expect(board.meter.usage("other")).toEqual({ bytes: 0, count: 0 })
 		// Room for one more: of two at the same time, one is refused.
 		METER_LIMITS.storedBytes = packed.length + Math.max(...next.map((one) => one.length))
-		const results = await Promise.allSettled(next.map((one) => board.meter.addLog("editor", keyId, "b", one)))
+		const results = await Promise.allSettled(
+			next.map((one, i) => board.meter.addLog("editor", keyId, `b${i}`, one)),
+		)
 		expect(results.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"])
 		const refusal = results.find((result) => result.status === "rejected")!.reason
 		expect(refusal).toMatchObject({ name: "BalanceError", status: 507 })
@@ -272,13 +342,15 @@ describe("reading logs away from the main thread", () => {
 		const { keyId } = connect()
 		const room = METER_LIMITS.readers + METER_LIMITS.waiting
 		const results = await Promise.allSettled(
-			Array.from({ length: room + 3 }, (_, i) => board.meter.addLog("editor", keyId, "a", fight({ endMs: i }))),
+			Array.from({ length: room + 3 }, (_, i) =>
+				board.meter.addLog("editor", keyId, `a${i}`, fight({ endMs: i })),
+			),
 		)
 		const refused = results.filter((result) => result.status === "rejected")
 		expect(refused).toHaveLength(3)
 		for (const { reason } of refused) expect(reason).toMatchObject({ name: "BalanceError", status: 503 })
 		expect(stored()).toBe(room)
-		expect((await board.meter.addLog("editor", keyId, "a", fight({ endMs: 99 }))).duplicate).toBe(false)
+		expect((await board.meter.addLog("editor", keyId, "b", fight({ endMs: 99 }))).duplicate).toBe(false)
 	})
 })
 
