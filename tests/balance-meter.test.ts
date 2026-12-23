@@ -4,7 +4,9 @@ import os from "node:os"
 import path from "node:path"
 import { gzipSync } from "node:zlib"
 import type Database from "libsql"
+import { meterPath, readMeterParams } from "@/app/balance/meter/components/meter-path"
 import { METER_LIMITS } from "@/lib/balance/meter"
+import { NO_FILTERS, meterMode, type MeterFilters } from "@/lib/balance/meter-filters"
 import { BalanceStore } from "@/lib/balance/store"
 
 let folder: string
@@ -408,6 +410,75 @@ describe("the list of fights", () => {
 			expect(ids(query)).toEqual([])
 		add("b", 2, { boss: "100%_\\" })
 		for (const query of ["%", "_", "\\", "0%_"]) expect(ids(query)).toEqual(["b"])
+	})
+
+	test("can be filtered, together with a search", () => {
+		add("a", 1, { boss: "Xanadus", heroes: ["Maya", "Seria"], chapter: 7004, result: "win" })
+		add("b", 2, { boss: "Xanadus", heroes: ["Maya"], chapter: 7004, result: "loss" }, "other")
+		add("c", 3, { boss: "Lakreil", heroes: ["Seria"], chapter: 10, result: "win" })
+		add("d", 4, { boss: "", heroes: ["May"], chapter: 9900, result: "" })
+		add("e", 5, { boss: "Lakreil 2", heroes: ["Theo"], chapter: 3 })
+		const found = (filters: Partial<MeterFilters>) => {
+			const { logs, total } = board.meter.page(filters)
+			expect(total).toBe(logs.length)
+			for (const { summary } of logs) if (filters.mode) expect(meterMode(summary.chapter)).toBe(filters.mode)
+			return logs.map(({ id }) => id).join("")
+		}
+		expect(found({ boss: "Lakreil" })).toBe("c")
+		expect(found({ hero: "Maya" })).toBe("ba")
+		expect(found({ result: "win" })).toBe("ca")
+		expect(found({ uploader: "other" })).toBe("b")
+		expect(found({ mode: "worldboss" })).toBe("ba")
+		expect(found({ mode: "raid" })).toBe("c")
+		expect(found({ mode: "conquest" })).toBe("d")
+		expect(found({ mode: "dungeon" })).toBe("e")
+		expect(found({ query: "xana", mode: "worldboss", boss: "Xanadus", hero: "Seria", result: "win" })).toBe("a")
+		expect(found({ query: "xana", uploader: "editor", result: "loss" })).toBe("")
+		expect(found({ boss: "' OR 1=1 --" })).toBe("")
+		expect(board.meter.choices()).toEqual({
+			bosses: ["Lakreil", "Lakreil 2", "Xanadus"],
+			heroes: ["May", "Maya", "Seria", "Theo"],
+			uploaders: [
+				{ id: "editor", name: "editor" },
+				{ id: "other", name: "other" },
+			],
+		})
+	})
+
+	test("can be sorted", () => {
+		add("a", 1, { boss: "Xanadus", durationMs: 5, date: "2026-12-21 10:00:00" })
+		add("b", 2, { boss: "", durationMs: 9, date: "2026-12-19 10:00:00" })
+		add("c", 3, { boss: "lakreil", durationMs: 5, date: "2026-12-20 10:00:00" })
+		const sorted = (sort: MeterFilters["sort"]) =>
+			board.meter
+				.page({ sort })
+				.logs.map(({ id }) => id)
+				.join("")
+		expect(sorted("newest")).toBe("cba")
+		expect(sorted("oldest")).toBe("abc")
+		expect(sorted("played")).toBe("acb")
+		expect(sorted("longest")).toBe("bca")
+		expect(sorted("shortest")).toBe("cab")
+		expect(sorted("boss")).toBe("cab")
+	})
+
+	test("keeps its filters in the address, and ignores odd ones", () => {
+		const filters: MeterFilters = {
+			query: "a b",
+			mode: "raid",
+			boss: "Left & Right",
+			hero: "Élan",
+			result: "time",
+			uploader: "1",
+			sort: "longest",
+		}
+		const url = new URL(meterPath(filters, 3), "http://localhost")
+		expect(readMeterParams(Object.fromEntries(url.searchParams))).toEqual({ filters, page: 3 })
+		expect(readMeterParams({ mode: "toString", result: "x", sort: "x", boss: ["a", "b"], hero: "" })).toEqual({
+			filters: NO_FILTERS,
+			page: 1,
+		})
+		expect(meterPath(NO_FILTERS)).toBe("/balance/meter")
 	})
 
 	test("takes a very long search", () => {

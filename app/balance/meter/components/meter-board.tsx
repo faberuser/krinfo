@@ -6,15 +6,24 @@ import Link from "next/link"
 import ActionForm from "@/app/balance/components/action-form"
 import CopyButton from "@/app/balance/components/copy-button"
 import Notice from "@/app/balance/components/notice"
-import FightSearch from "@/app/balance/meter/components/fight-search"
+import FightFilters from "@/app/balance/meter/components/fight-filters"
 import { meterPath } from "@/app/balance/meter/components/meter-path"
 import StorageUse from "@/app/balance/meter/components/storage-use"
 import { useViewer } from "@/app/balance/meter/components/use-viewer"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { deleteMeterLogsAction, meterConnectAction, revokeMeterKeyAction } from "@/lib/balance/actions"
 import type { MeterKey, MeterLog } from "@/lib/balance/meter"
+import {
+	METER_MODES,
+	METER_RESULTS,
+	NO_FILTERS,
+	meterMode,
+	type MeterChoices,
+	type MeterFilters,
+} from "@/lib/balance/meter-filters"
 
 interface MyMeter {
 	keys: MeterKey[]
@@ -23,15 +32,15 @@ interface MyMeter {
 }
 
 interface Props {
-	/** One page of the fights that match the search, newest first. */
+	/** One page of the fights that match the search and filters. */
 	logs: MeterLog[]
 	/** How many match on all pages. */
 	total: number
 	page: number
 	pages: number
-	query: string
-	/** False when nobody has uploaded a fight yet, whatever the search. */
-	any: boolean
+	filters: MeterFilters
+	/** What the filters can be set to. Empty when nobody has uploaded a fight yet. */
+	choices: MeterChoices
 	/** Null for viewers, who can't connect a meter. */
 	meter: MyMeter | null
 	userId: string
@@ -70,17 +79,14 @@ const duration = (ms: number) => {
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 }
 
-/** The viewer's words for how a fight went. */
-const RESULTS = { "win": "Win", "loss": "Loss", "time": "Time up", "left": "Left", "": "" }
-
 /** Shared fights, connecting a meter, and the viewer they open in. */
 export default function MeterBoard({
 	logs,
 	total,
 	page,
 	pages,
-	query,
-	any,
+	filters,
+	choices,
 	meter,
 	userId,
 	isOwner,
@@ -89,146 +95,164 @@ export default function MeterBoard({
 	viewerSrc,
 	now,
 }: Props) {
-	const { frame, ping, open, opening, error } = useViewer(basePath)
-	const count = `${total} ${total === 1 ? "fight" : "fights"}${query ? " found" : ""}`
+	// An address that asks for certain fights, such as a shared search, opens on the list.
+	const [tab, setTab] = useState(meterPath(filters, page) === meterPath(NO_FILTERS) ? "viewer" : "fights")
+	const { frame, ping, open, opening, error } = useViewer(basePath, () => setTab("viewer"))
+	const any = choices.uploaders.length > 0
+	const filtered = meterPath({ ...filters, sort: NO_FILTERS.sort }) !== meterPath(NO_FILTERS)
+	const count = `${total} ${total === 1 ? "fight" : "fights"}${filtered ? " found" : ""}`
 
 	return (
-		<div className="space-y-6">
-			{meter && <Connect meter={meter} siteUrl={siteUrl} now={now} />}
-			<Card className="gap-4">
-				<CardHeader>
-					<CardTitle>
-						<h2>Uploaded fights</h2>
-					</CardTitle>
-					<CardDescription>
-						{any
-							? "Everyone's fights, newest first. Open one to see it below. Fights stay until someone deletes them."
-							: `No fights yet.${meter ? " Connect your KR Meter above, then upload fights from its list." : ""}`}
-					</CardDescription>
-				</CardHeader>
-				{any && (
-					<CardContent className="space-y-3">
-						<FightSearch query={query} />
-						{error && <Notice kind="error">{error}</Notice>}
-						<div
-							// Start at the top of each page.
-							key={`${page} ${query}`}
-							className="max-h-[420px] overflow-auto rounded-md border"
-						>
-							<table className="w-full text-sm">
-								<thead className="bg-muted/50 sticky top-0 text-left">
-									<tr>
-										<th className="px-3 py-2 font-medium">Played</th>
-										<th className="px-3 py-2 font-medium">Encounter</th>
-										<th className="px-3 py-2 font-medium">Team</th>
-										<th className="px-3 py-2 text-right font-medium">Time</th>
-										<th className="px-3 py-2 font-medium">Uploaded by</th>
-										<th className="px-3 py-2" />
-									</tr>
-								</thead>
-								<tbody>
-									{logs.map((log) => (
-										<tr key={log.id} className="hover:bg-muted/40 border-t">
-											<td className="px-3 py-2 whitespace-nowrap tabular-nums">
-												{log.summary.date}
-											</td>
-											<td className="px-3 py-2">
-												<span className="font-medium">
-													{log.summary.boss || "Unknown enemy"}
-												</span>{" "}
-												<span className="text-muted-foreground text-xs">
-													{log.summary.chapter}-{log.summary.dungeon}
-													{RESULTS[log.summary.result] && ` · ${RESULTS[log.summary.result]}`}
-												</span>
-											</td>
-											<td className="text-muted-foreground px-3 py-2">
-												{log.summary.heroes.join(", ")}
-											</td>
-											<td className="px-3 py-2 text-right tabular-nums">
-												{duration(log.summary.durationMs)}
-											</td>
-											<td className="px-3 py-2 whitespace-nowrap">
-												{log.uploaderName}{" "}
-												<span className="text-muted-foreground text-xs">
-													<Time at={log.uploadedAt} now={now} />
-												</span>
-											</td>
-											<td className="px-3 py-2">
-												<div className="flex justify-end gap-1">
-													<Button
-														size="sm"
-														variant="outline"
-														onClick={() => open(log.id, log.name)}
-														disabled={opening === log.id}
-													>
-														{opening === log.id && <Loader2 className="animate-spin" />}
-														{opening === log.id ? "Opening" : "Open"}
-													</Button>
-													{(log.uploaderId === userId || isOwner) && (
-														<ActionForm
-															action={deleteMeterLogsAction}
-															fields={{ ids: log.id }}
-															ask={{
-																title: "Delete this fight?",
-																description: `${log.summary.boss || "This fight"}, played ${log.summary.date}, uploaded by ${log.uploaderName}. It's deleted for good for everyone.`,
-																confirm: "Delete for good",
-															}}
-														>
-															<Button
-																size="sm"
-																variant="ghost"
-																aria-label="Delete this fight"
-															>
-																<Trash2 />
-															</Button>
-														</ActionForm>
-													)}
-												</div>
-											</td>
-										</tr>
-									))}
-									{!logs.length && (
+		<Tabs value={tab} onValueChange={setTab} className="gap-4">
+			<TabsList>
+				<TabsTrigger value="viewer">Log viewer</TabsTrigger>
+				<TabsTrigger value="fights">Uploaded fights</TabsTrigger>
+			</TabsList>
+			{/* Both stay on the page while hidden: the viewer keeps its fight, and a connect link isn't lost. */}
+			<TabsContent value="fights" forceMount className="space-y-6 data-[state=inactive]:hidden">
+				{meter && <Connect meter={meter} siteUrl={siteUrl} now={now} />}
+				<Card className="gap-4">
+					<CardHeader>
+						<CardTitle>
+							<h2>Uploaded fights</h2>
+						</CardTitle>
+						<CardDescription>
+							{any
+								? "Everyone's fights, for everyone on the team. Open one to see it in the viewer. Fights stay until someone deletes them."
+								: `No fights yet.${meter ? " Connect your KR Meter above, then upload fights from its list." : ""}`}
+						</CardDescription>
+					</CardHeader>
+					{any && (
+						<CardContent className="space-y-3">
+							<FightFilters filters={filters} choices={choices} />
+							{error && <Notice kind="error">{error}</Notice>}
+							<div
+								// Start at the top of each page.
+								key={meterPath(filters, page)}
+								className="max-h-[420px] overflow-auto rounded-md border"
+							>
+								<table className="w-full text-sm">
+									<thead className="bg-muted/50 sticky top-0 text-left">
 										<tr>
-											<td colSpan={6} className="text-muted-foreground px-3 py-6 text-center">
-												No fights match.
-											</td>
+											<th className="px-3 py-2 font-medium">Played</th>
+											<th className="px-3 py-2 font-medium">Encounter</th>
+											<th className="px-3 py-2 font-medium">Team</th>
+											<th className="px-3 py-2 text-right font-medium">Time</th>
+											<th className="px-3 py-2 font-medium">Uploaded by</th>
+											<th className="px-3 py-2" />
 										</tr>
-									)}
-								</tbody>
-							</table>
-						</div>
-						<nav aria-label="Pages" className="flex flex-wrap items-center justify-center gap-3 text-sm">
-							{page > 1 && (
-								<Button asChild size="sm" variant="outline">
-									<Link href={meterPath(query, page - 1)} scroll={false}>
-										Previous
-									</Link>
-								</Button>
-							)}
-							<span>
-								Page {page} of {pages} <span className="text-muted-foreground">({count})</span>
-							</span>
-							{page < pages && (
-								<Button asChild size="sm" variant="outline">
-									<Link href={meterPath(query, page + 1)} scroll={false}>
-										Next
-									</Link>
-								</Button>
-							)}
-						</nav>
-					</CardContent>
-				)}
-			</Card>
-			<iframe
-				ref={frame}
-				onLoad={ping}
-				src={viewerSrc}
-				title="KR Meter log viewer"
-				// No allow-same-origin: the viewer runs in its own origin, away from the balance board's session.
-				sandbox="allow-scripts allow-modals"
-				className="h-[calc(100svh-6rem)] min-h-[480px] w-full scroll-mt-4 rounded-lg border"
-			/>
-		</div>
+									</thead>
+									<tbody>
+										{logs.map((log) => (
+											<tr key={log.id} className="hover:bg-muted/40 border-t">
+												<td className="px-3 py-2 whitespace-nowrap tabular-nums">
+													{log.summary.date}
+												</td>
+												<td className="px-3 py-2">
+													<span className="font-medium">
+														{log.summary.boss || "Unknown enemy"}
+													</span>{" "}
+													<span className="text-muted-foreground text-xs">
+														{METER_MODES[meterMode(log.summary.chapter)]}{" "}
+														{log.summary.chapter}-{log.summary.dungeon}
+														{log.summary.result &&
+															` · ${METER_RESULTS[log.summary.result]}`}
+													</span>
+												</td>
+												<td className="text-muted-foreground px-3 py-2">
+													{log.summary.heroes.join(", ")}
+												</td>
+												<td className="px-3 py-2 text-right tabular-nums">
+													{duration(log.summary.durationMs)}
+												</td>
+												<td className="px-3 py-2 whitespace-nowrap">
+													{log.uploaderName}{" "}
+													<span className="text-muted-foreground text-xs">
+														<Time at={log.uploadedAt} now={now} />
+													</span>
+												</td>
+												<td className="px-3 py-2">
+													<div className="flex justify-end gap-1">
+														<Button
+															size="sm"
+															variant="outline"
+															onClick={() => open(log.id, log.name, log.uploaderName)}
+															disabled={opening === log.id}
+														>
+															{opening === log.id && <Loader2 className="animate-spin" />}
+															{opening === log.id ? "Opening" : "Open"}
+														</Button>
+														{(log.uploaderId === userId || isOwner) && (
+															<ActionForm
+																action={deleteMeterLogsAction}
+																fields={{ ids: log.id }}
+																ask={{
+																	title: "Delete this fight?",
+																	description: `${log.summary.boss || "This fight"}, played ${log.summary.date}, uploaded by ${log.uploaderName}. It's deleted for good for everyone.`,
+																	confirm: "Delete for good",
+																}}
+															>
+																<Button
+																	size="sm"
+																	variant="ghost"
+																	aria-label="Delete this fight"
+																>
+																	<Trash2 />
+																</Button>
+															</ActionForm>
+														)}
+													</div>
+												</td>
+											</tr>
+										))}
+										{!logs.length && (
+											<tr>
+												<td colSpan={6} className="text-muted-foreground px-3 py-6 text-center">
+													No fights match.
+												</td>
+											</tr>
+										)}
+									</tbody>
+								</table>
+							</div>
+							<nav
+								aria-label="Pages"
+								className="flex flex-wrap items-center justify-center gap-3 text-sm"
+							>
+								{page > 1 && (
+									<Button asChild size="sm" variant="outline">
+										<Link href={meterPath(filters, page - 1)} scroll={false}>
+											Previous
+										</Link>
+									</Button>
+								)}
+								<span>
+									Page {page} of {pages} <span className="text-muted-foreground">({count})</span>
+								</span>
+								{page < pages && (
+									<Button asChild size="sm" variant="outline">
+										<Link href={meterPath(filters, page + 1)} scroll={false}>
+											Next
+										</Link>
+									</Button>
+								)}
+							</nav>
+						</CardContent>
+					)}
+				</Card>
+			</TabsContent>
+			<TabsContent value="viewer" forceMount className="data-[state=inactive]:hidden">
+				<iframe
+					ref={frame}
+					onLoad={ping}
+					src={viewerSrc}
+					title="KR Meter log viewer"
+					// No allow-same-origin: the viewer runs in its own origin, away from the balance board's session.
+					sandbox="allow-scripts allow-modals"
+					className="h-[calc(100svh-6rem)] min-h-[480px] w-full scroll-mt-4 rounded-lg border"
+				/>
+			</TabsContent>
+		</Tabs>
 	)
 }
 

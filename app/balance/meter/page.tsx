@@ -17,9 +17,9 @@ interface MeterPageProps {
 // (uploaded with a key made here) or from a file the person opens.
 export default async function MeterPage({ searchParams }: MeterPageProps) {
 	const asked = readMeterParams(await searchParams)
-	const user = await requireMember(meterPath(asked.query, asked.page))
+	const user = await requireMember(meterPath(asked.filters, asked.page))
 	const store = balanceStore().meter
-	const { logs, total, page, pages } = store.page(asked)
+	const { logs, total, page, pages } = store.page({ ...asked.filters, page: asked.page })
 	const assets = `${basePath}/kingsraid-data/assets/`
 	return (
 		<Shell
@@ -33,8 +33,8 @@ export default async function MeterPage({ searchParams }: MeterPageProps) {
 				total={total}
 				page={page}
 				pages={pages}
-				query={asked.query}
-				any={total > 0 || (asked.query !== "" && store.page({}).total > 0)}
+				filters={asked.filters}
+				choices={store.choices()}
 				meter={
 					canEdit(user)
 						? {
