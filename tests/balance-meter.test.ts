@@ -214,6 +214,18 @@ describe("uploaded fights", () => {
 		expect((await summary({ ...ended, hits: [hit(1, 3, 9)] })).result).toBe("")
 	})
 
+	test("can come from the Meter tab, without a meter", async () => {
+		const first = await board.meter.addLog("editor", null, "a.json", fight())
+		expect(board.meter.log(first.id)).toMatchObject({ uploaderName: "editor", summary: { boss: "Xanadus" } })
+		// Sent by the meter as well: still one fight.
+		const { keyId } = connect()
+		const again = await board.meter.addLog("editor", keyId, "a.json", fight({ endMs: 402500 }))
+		expect(again.id).toBe(first.id)
+		await expect(board.meter.addLog("viewer", null, "a.json", fight())).rejects.toThrow("only read")
+		await expect(board.meter.addLog("nobody", null, "a.json", fight())).rejects.toThrow("access")
+		expect(stored()).toBe(1)
+	})
+
 	test("must be a meter log that the viewer can open", async () => {
 		const { keyId } = connect()
 		const refused = async (packed: Buffer, message: string) =>
@@ -490,9 +502,14 @@ describe("the list of fights", () => {
 })
 
 describe("the upload address", () => {
-	const send = async (key: string, body: Buffer, during = () => {}) => {
+	let user: { id: string; role: string } | null = null
+	/** The same for every route: a module that was loaded once keeps the names it had. */
+	function mockSite() {
 		mock.module("@/lib/balance/config", () => ({ balanceConfig: () => ({}) }))
-		mock.module("@/lib/balance/session", () => ({ balanceStore: () => board }))
+		mock.module("@/lib/balance/session", () => ({ balanceStore: () => board, signedInUser: async () => user }))
+	}
+	const send = async (key: string, body: Buffer, during = () => {}) => {
+		mockSite()
 		const { POST } = await import("@/app/api/balance/meter/logs/route")
 		const { NextRequest } = await import("next/server")
 		const parts = new ReadableStream({
@@ -521,6 +538,24 @@ describe("the upload address", () => {
 		expect(await send(key, fight({ v: 2 }))).toMatchObject({ status: 400 })
 		METER_LIMITS.storedBytes = 1
 		expect(await send(key, fight({ endMs: 1 }))).toMatchObject({ status: 507 })
+	})
+
+	test("takes uploads from the tab only from signed-in people who can edit", async () => {
+		mockSite()
+		const { POST } = await import("@/app/api/balance/meter/upload/route")
+		const { NextRequest } = await import("next/server")
+		const status = async () => {
+			const url = "http://localhost/api/balance/meter/upload?name=a.json"
+			return (await POST(new NextRequest(url, { method: "POST", body: new Uint8Array(fight()) }))).status
+		}
+		expect(await status()).toBe(401)
+		user = { id: "viewer", role: "viewer" }
+		expect(await status()).toBe(403)
+		expect(stored()).toBe(0)
+		user = { id: "editor", role: "member" }
+		expect(await status()).toBe(201)
+		expect(await status()).toBe(200)
+		expect(board.meter.page({}).logs.map(({ uploaderId }) => uploaderId)).toEqual(["editor"])
 	})
 
 	test("gives the same answer when the meter was disconnected before or during the upload", async () => {
