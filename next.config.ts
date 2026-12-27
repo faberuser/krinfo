@@ -14,10 +14,7 @@ const nextConfig: NextConfig = {
 	},
 	images: {
 		unoptimized: isStaticExport,
-		localPatterns: [
-			{ pathname: "/**", search: "" },
-			{ pathname: `${basePath}/api/steam-image` },
-		],
+		localPatterns: [{ pathname: "/**", search: "" }, { pathname: `${basePath}/api/steam-image` }],
 		remotePatterns: [
 			{
 				protocol: "https",
@@ -26,6 +23,7 @@ const nextConfig: NextConfig = {
 			},
 		],
 	},
+	allowedDevOrigins: ["*.ngrok-free.app", "*.ngrok-free.dev", "*.ngrok.app"],
 }
 
 export default createNextIntlPlugin("./i18n/request.ts")(nextConfig)
