@@ -1,6 +1,6 @@
 
 import { Text } from "@/components/i18n/language-provider"
-import { useState, useRef, useEffect, useCallback } from "react"
+import { useState, useRef, useEffect, useCallback, type ReactNode } from "react"
 import {
 	Dialog,
 	DialogContent,
@@ -21,6 +21,10 @@ interface ImageZoomModalProps {
 	title?: string
 	maxZoomIn?: number
 	maxZoomOut?: number
+	/** Extra controls shown before the close button. */
+	actions?: ReactNode
+	/** Shown in place of the zoomable image. */
+	children?: ReactNode
 	// Navigation props
 	showNavigation?: boolean
 	currentIndex?: number
@@ -41,6 +45,8 @@ export default function ImageZoomModal({
 	title,
 	maxZoomIn = DEFAULT_MAX_ZOOM_IN,
 	maxZoomOut = DEFAULT_MAX_ZOOM_OUT,
+	actions,
+	children,
 	showNavigation = false,
 	currentIndex,
 	totalCount,
@@ -79,6 +85,8 @@ export default function ImageZoomModal({
 	const handleKeyDown = useCallback(
 		(e: KeyboardEvent) => {
 			if (!isOpen || !showNavigation || !onNavigate) return
+			// Leave keys to text fields and open menus inside the dialog.
+			if (e.target instanceof Element && e.target.closest("input, [role=listbox], [role=combobox]")) return
 
 			if ((e.key === "ArrowLeft" || e.key === "," || e.key === "[" || e.key === "-") && canNavigatePrev) {
 				handleNavigate("prev")
@@ -232,6 +240,7 @@ export default function ImageZoomModal({
 							)}
 
 							{/* Zoom controls */}
+							{!children && (
 							<div className="hidden md:flex gap-2">
 								<div className="flex items-center">
 									<Button
@@ -258,8 +267,9 @@ export default function ImageZoomModal({
 									<RotateCcw className="w-4 h-4" />
 								</Button>
 								<div className="w-px h-6 bg-border mx-1" />
-							</div>
+							</div>)}
 
+							{actions}
 							<DialogClose asChild>
 								<Button variant="outline" size="sm">
 									<X className="w-4 h-4" />
@@ -270,7 +280,7 @@ export default function ImageZoomModal({
 				</DialogHeader>
 				<DialogDescription className="sr-only"><Text messageKey="uiImage" /></DialogDescription>
 
-				<div className="overflow-hidden p-4 pt-0 h-full w-full" ref={imageContainerRef}>
+				{children ? <div className="p-4 pt-0">{children}</div> : (				<div className="overflow-hidden p-4 pt-0 h-full w-full" ref={imageContainerRef}>
 					<div
 						className="flex justify-center items-center h-full w-full"
 						onMouseDown={handleMouseDown}
@@ -304,7 +314,7 @@ export default function ImageZoomModal({
 							/>
 						</div>
 					</div>
-				</div>
+				</div>)}
 			</DialogContent>
 		</Dialog>
 	)

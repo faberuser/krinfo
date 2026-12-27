@@ -61,12 +61,66 @@ function getModelType(folderName: string): ModelFile["type"] | null {
 	return null
 }
 
-export const getHeroModels = cache(async (heroName: string): Promise<{ [costume: string]: ModelFile[] }> => {
-	if (process.env.NEXT_PUBLIC_ENABLE_MODELS_VOICES !== "true") return {}
-	await loadModelConfig(async (file) => JSON.parse(await fs.promises.readFile(
+const HEROES_DIR = path.join(process.cwd(), "public", "kingsraid-models", "models", "heroes")
+
+function loadServerModelConfig() {
+	return loadModelConfig(async (file) => JSON.parse(await fs.promises.readFile(
 		path.join(process.cwd(), "public", "kingsraid-models", file), "utf8",
 	)))
-	const modelsDir = path.join(process.cwd(), "public", "kingsraid-models", "models", "heroes")
+}
+
+function belongsToHero(folderName: string, mappedHeroName: string): boolean {
+	const prefix = `hero_${mappedHeroName.toLowerCase()}_`
+	return ["vari", "cos", "substory"].some((kind) => folderName.toLowerCase().startsWith(prefix + kind))
+}
+
+/** Facial meshes and "Extra" copies aren't standalone costumes. */
+function isSkippedFolder(folderName: string): boolean {
+	return /_facial|extra/i.test(folderName)
+}
+
+/**
+ * Extract the costume name from a model folder name:
+ * Hero_Lewsia_Vari03_Cos17Summer_Body -> Vari03_Cos17Summer
+ * Hero_Roi_Substory01_01_Body -> Substory01_01
+ * Hero_Lewsia_Vari03_Body -> Vari03, Hero_Isaiah_Cos21Advance_Weapon_A -> Cos21Advance
+ */
+function getCostumeKey(folderName: string): string | null {
+	const match =
+		folderName.match(/Hero_\w+_(Vari\w+)_(Cos\w+)_/) ??
+		folderName.match(/Hero_\w+_(Substory\w+)_/) ??
+		folderName.match(/Hero_\w+_((?:Cos|Vari)\w+?)_/)
+	return match ? match.slice(1).join("_") : null
+}
+
+/** Heroes that have a model folder. */
+export const getModelHeroNames = cache(async (): Promise<string[]> => {
+	if (process.env.NEXT_PUBLIC_ENABLE_MODELS_VOICES !== "true") return []
+	try {
+		const entries = await fs.promises.readdir(HEROES_DIR, { withFileTypes: true })
+		return entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name)
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error(error)
+		return []
+	}
+})
+
+/** Costume names a hero has models for, read from folder names only so listing every hero stays cheap. */
+export async function getHeroModelKeys(heroName: string): Promise<string[]> {
+	if (!(await getModelHeroNames()).includes(heroName)) return []
+	await loadServerModelConfig()
+	const folders = await fs.promises.readdir(path.join(HEROES_DIR, heroName))
+	const keys = folders
+		.filter((name) => belongsToHero(name, nameDiff[heroName] || heroName) && !isSkippedFolder(name))
+		.filter((name) => getModelType(name) === "body")
+		.map(getCostumeKey)
+	return [...new Set(keys.filter((key) => key !== null))]
+}
+
+export const getHeroModels = cache(async (heroName: string): Promise<{ [costume: string]: ModelFile[] }> => {
+	if (process.env.NEXT_PUBLIC_ENABLE_MODELS_VOICES !== "true") return {}
+	await loadServerModelConfig()
+	const modelsDir = HEROES_DIR
 	const heroModels: { [costume: string]: ModelFile[] } = {}
 
 	// Use mapped name if available
@@ -81,57 +135,14 @@ export const getHeroModels = cache(async (heroName: string): Promise<{ [costume:
 		const modelFolders = await fs.promises.readdir(heroDir, { withFileTypes: true })
 
 		// Filter folders that belong to this hero
-		const heroFolders = modelFolders.filter(
-			(folder) =>
-				(folder.isDirectory() &&
-					folder.name.toLowerCase().startsWith(`hero_${mappedHeroName.toLowerCase()}_vari`)) ||
-				folder.name.toLowerCase().startsWith(`hero_${mappedHeroName.toLowerCase()}_cos`) ||
-				folder.name.toLowerCase().startsWith(`hero_${mappedHeroName.toLowerCase()}_substory`)
-		)
+		const heroFolders = modelFolders.filter((folder) => belongsToHero(folder.name, mappedHeroName))
 
 		// Group by costume name
 		const costumeGroups: { [costume: string]: string[] } = {}
 
 		heroFolders.forEach((folder) => {
-			// Extract costume name from folder name
-			// Case 1: Hero_Lewsia_Vari03_Cos17Summer_Body -> Vari03_Cos17Summer
-			// Case 2: Hero_Lewsia_Vari03_Body -> Vari03
-			// Case 3: Hero_Isaiah_Cos21Advance_Weapon_A -> Cos21Advance
-			// Case 4: Hero_Roi_Substory01_01_Body -> Substory01_01
-
-			// First, try to match Vari with optional Cos suffix
-			let match = folder.name.match(/Hero_\w+_(Vari\w+)_(Cos\w+)_/)
-			if (match) {
-				// Case: Vari03_Cos17Summer
-				const costumeName = `${match[1]}_${match[2]}`
-				if (!costumeGroups[costumeName]) {
-					costumeGroups[costumeName] = []
-				}
-				costumeGroups[costumeName].push(folder.name)
-				return
-			}
-
-			// Second, try to match Substory with number suffix
-			match = folder.name.match(/Hero_\w+_(Substory\w+)_/)
-			if (match) {
-				// Case: Substory01_01 or Substory01
-				const costumeName = match[1]
-				if (!costumeGroups[costumeName]) {
-					costumeGroups[costumeName] = []
-				}
-				costumeGroups[costumeName].push(folder.name)
-				return
-			}
-
-			// Third, try to match just Vari or Cos
-			match = folder.name.match(/Hero_\w+_((?:Cos|Vari)\w+?)_/)
-			if (match) {
-				const costumeName = match[1] // e.g., "Vari03" or "Cos21Advance"
-				if (!costumeGroups[costumeName]) {
-					costumeGroups[costumeName] = []
-				}
-				costumeGroups[costumeName].push(folder.name)
-			}
+			const costumeName = getCostumeKey(folder.name)
+			if (costumeName) (costumeGroups[costumeName] ??= []).push(folder.name)
 		})
 
 		// Process each costume group
@@ -140,7 +151,7 @@ export const getHeroModels = cache(async (heroName: string): Promise<{ [costume:
 
 			for (const folderName of folders) {
 				// Skip facial mesh folders
-				if (folderName.toLowerCase().includes("_facial") || folderName.toLowerCase().includes("extra")) {
+				if (isSkippedFolder(folderName)) {
 					continue
 				}
 

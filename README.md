@@ -5,6 +5,7 @@ A web application that provides a number of data from the mobile game King's Rai
 ## Features
 
 - **Hero Database**: Detailed information on heroes, including profile, skills, perks, unique weapons, unique treasures, soul weapons, splasharts, costumes, 3D models and voice lines.
+- **Costume Gallery**: Browse every hero's costumes by category, such as Christmas, Halloween or Swimsuit, with 3D previews when models are enabled.
 - **Artifacts & Bosses**: Comprehensive list of game artifacts and detailed boss information.
 - **Team Builder**: Plan and create your ideal team compositions.
 - **Softcaps**: View detailed statistics and softcap thresholds for optimized builds.

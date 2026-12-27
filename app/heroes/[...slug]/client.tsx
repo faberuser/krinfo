@@ -83,6 +83,8 @@ function HeroContent({
 			setActiveTab(getTabFromHash())
 		}
 
+		// In-app links update the URL after the first render, so read the hash again once mounted.
+		handleHashChange()
 		window.addEventListener("hashchange", handleHashChange)
 		return () => window.removeEventListener("hashchange", handleHashChange)
 	}, [])

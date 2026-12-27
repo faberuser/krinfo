@@ -41,6 +41,7 @@ export function ModelViewer({
 	modelType = "heroes",
 	bossName,
 	voiceFiles,
+	compact = false,
 }: ModelViewerProps) {
 	const [internalVisibleModels, setInternalVisibleModels] = useState<Set<string>>(new Set())
 
@@ -49,7 +50,7 @@ export function ModelViewer({
 	const setVisibleModels = externalSetVisibleModels ?? setInternalVisibleModels
 	const [isPaused, setIsPaused] = useState(false)
 	const [loadingProgress, setLoadingProgress] = useState(0)
-	const [isCollapsed, setIsCollapsed] = useState(false)
+	const [isCollapsed, setIsCollapsed] = useState(compact)
 	const [selectedScene, setSelectedScene] = useState<string>("grid")
 	const [screenshotDialog, setScreenshotDialog] = useState(false)
 	const [screenshotUrl, setScreenshotUrl] = useState<string | null>(null)
@@ -528,7 +529,7 @@ Downloaded Models:
 				selectedAnimation={selectedAnimation}
 				animationDuration={animationDuration}
 				isFullscreen={isFullscreen}
-				toggleFullscreen={toggleFullscreen}
+				toggleFullscreen={compact ? undefined : toggleFullscreen}
 				downloadModels={downloadModels}
 				isDownloading={isDownloading}
 				isMuted={isMuted}
@@ -576,8 +577,8 @@ Downloaded Models:
 	)
 
 	return (
-		<Collapsible open={!isCollapsed} onOpenChange={(open) => setIsCollapsed(!open)}>
-			<div className="space-y-4 flex flex-col lg:flex-row gap-4 lg:gap-6 lg:h-200 lg:max-h-200">
+		<Collapsible className={compact ? "h-full" : undefined} open={!isCollapsed} onOpenChange={(open) => setIsCollapsed(!open)}>
+			<div className={compact ? "h-full" : "space-y-4 flex flex-col lg:flex-row gap-4 lg:gap-6 lg:h-200 lg:max-h-200"}>
 				<div
 					ref={viewerContainerRef}
 					// Clip the background and blurred controls together inside backdrop-filtered dialogs.
@@ -585,6 +586,8 @@ Downloaded Models:
 					className={`relative w-full bg-linear-to-b from-blue-100 to-blue-200 dark:from-gray-800 dark:to-gray-900 overflow-hidden transition-all duration-300 ${
 						isFullscreen
 							? "fixed! inset-0 z-50 w-screen! h-screen! rounded-none!"
+							: compact
+								? "h-full rounded-lg"
 							: modelType === "artifacts"
 								? "h-120 lg:h-auto rounded-lg"
 								: "h-200 lg:h-auto rounded-lg"
