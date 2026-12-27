@@ -12,10 +12,17 @@ interface FightSearchProps {
 	query: string
 	/** Goes to the fights that match. */
 	onSearch: (query: string) => void
+	label?: string
+	placeholder?: string
 }
 
-/** Searches all fights on the server, shortly after the typing stops. */
-export default function FightSearch({ query, onSearch }: FightSearchProps) {
+/** Searches on the server, shortly after the typing stops. */
+export default function FightSearch({
+	query,
+	onSearch,
+	label = "Search fights",
+	placeholder = "Search bosses, heroes, dates, uploaders",
+}: FightSearchProps) {
 	const [searching, startSearch] = useTransition()
 	const [text, setText] = useState(query)
 	/** The search last asked for. */
@@ -55,8 +62,8 @@ export default function FightSearch({ query, onSearch }: FightSearchProps) {
 				value={text}
 				onChange={(event) => setText(event.target.value)}
 				maxLength={SEARCH_CHARS}
-				placeholder="Search bosses, heroes, dates, uploaders"
-				aria-label="Search fights"
+				placeholder={placeholder}
+				aria-label={label}
 				className="border-0 shadow-none focus-visible:ring-0"
 			/>
 		</label>
