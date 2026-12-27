@@ -2,7 +2,7 @@ import "server-only"
 import { cookies } from "next/headers"
 import { notFound, redirect } from "next/navigation"
 import { cache } from "react"
-import { balanceConfig } from "@/lib/balance/config"
+import { TEST_USER, balanceConfig, balanceNoLogin } from "@/lib/balance/config"
 import { withReturn } from "@/lib/balance/return-path"
 import { canEdit } from "@/lib/balance/status"
 import { BalanceStore } from "@/lib/balance/store"
@@ -13,7 +13,7 @@ export const STATE_COOKIE = "krinfo-balance-state"
 export const RETURN_COOKIE = "krinfo-balance-return"
 
 // Next bundles routes separately and reloads modules in development; keep one connection.
-const shared = globalThis as typeof globalThis & { balanceStore?: BalanceStore }
+const shared = globalThis as typeof globalThis & { balanceStore?: BalanceStore; balanceTestToken?: string }
 
 export function balanceStore(): BalanceStore {
 	const config = balanceConfig()
@@ -24,7 +24,9 @@ export function balanceStore(): BalanceStore {
 export const signedInUser = cache(async (): Promise<BalanceUser | null> => {
 	const token = (await cookies()).get(SESSION_COOKIE)?.value
 	const store = balanceStore()
-	return token ? store.sessionUser(token) : null
+	const user = token ? store.sessionUser(token) : null
+	if (user || !balanceNoLogin()) return user
+	return store.sessionUser((shared.balanceTestToken ??= store.signIn(TEST_USER)))
 })
 
 /**

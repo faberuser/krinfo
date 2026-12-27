@@ -195,9 +195,9 @@ list of Discord user IDs. Everything else is set by owners on the **Members** pa
   Until a server is set, only owners can sign in. With a role set, everyone who has it joins as an editor when they sign in. People
   an owner declined or removed stay out, and people with another role keep it.
 - **Access requests**: when no role is set, new people appear here after signing in. Add them as one of these, or decline them:
-  - **Viewer**: can only read.
-  - **Editor**: can also propose, comment, test, and add data and tools.
-  - **Approver**: can also approve, including their own changes.
+    - **Viewer**: can only read.
+    - **Editor**: can also propose, comment, test, and add data and tools.
+    - **Approver**: can also approve, including their own changes.
 - **Team**: change what someone may do, or remove them.
 - **Approvals needed**: how many approvals a change needs, once before it's built and again after testing.
 - **Discord posts**: the channel where epis-bot posts, and who it may ping (below).
@@ -216,6 +216,13 @@ go. Each change moves on its own, so the others can wait.
 
 **Copy link** on a change copies its address. Whoever opens it must sign in and be on the team, and lands on that page
 afterwards.
+
+### Testing without signing in
+
+Set `BALANCE_NO_LOGIN=true` in `.env` and start the site with `bun dev`. Everyone who opens it is then an owner called "Test user",
+and none of the settings above are needed. Only the development server allows this; a built site (`next build`, Docker) ignores it.
+The development server can be reached from your network, so others there can open the board too. What you change is saved in the
+local `data/balance.sqlite3`.
 
 ### Data
 
@@ -253,6 +260,13 @@ open.
 Each person can store up to 1 GB of
 fights, counted packed. After that, new uploads are refused until they delete some; nothing is deleted automatically. One fight can be
 at most 30 MB unpacked.
+
+### Usage
+
+The **Usage** tab shows how every hero is built and how much went into them, and which heroes players bring to each PvE content
+and to PvP. Content with a score comes first: World Boss, Guild Conquest, Divine Punishment, Karma Dungeon and Eclipse. It reads `usage.json` in the same folder as the database (`data`), which the
+game server's `server/scripts/stats/export_usage.py` writes. Replace the file to update the page; no restart is needed. It lists
+players by nickname, so that their heroes can be inspected in the game: keep the file private. It has no account IDs or logins.
 
 ### Discord posts
 
