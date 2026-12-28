@@ -35,7 +35,8 @@ interface ActionControlsProps {
 	selectedAnimation: string | null
 	animationDuration: number
 	isFullscreen: boolean
-	toggleFullscreen: () => void
+	/** Omit to hide the fullscreen button. */
+	toggleFullscreen?: () => void
 	downloadModels: () => void
 	isDownloading: boolean
 	// Audio controls
@@ -117,18 +118,20 @@ export function ActionControls({
 						</TooltipContent>
 					</Tooltip>
 
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Button size="sm" variant="secondary" onClick={toggleFullscreen} disabled={isLoading}>
-								{isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
-							</Button>
-						</TooltipTrigger>
-						<TooltipContent>
-							<div>
-								<Text>{isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}</Text>
-							</div>
-						</TooltipContent>
-					</Tooltip>
+					{toggleFullscreen && (
+						<Tooltip>
+							<TooltipTrigger asChild>
+								<Button size="sm" variant="secondary" onClick={toggleFullscreen} disabled={isLoading}>
+									{isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+								</Button>
+							</TooltipTrigger>
+							<TooltipContent>
+								<div>
+									<Text>{isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}</Text>
+								</div>
+							</TooltipContent>
+						</Tooltip>
+					)}
 
 					<Tooltip>
 						<TooltipTrigger asChild>

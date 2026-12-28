@@ -1,11 +1,15 @@
 
 import { Text } from "@/components/i18n/language-provider"
-import { useEffect, useState } from "react"
+import { useState } from "react"
+import Link from "next/link"
 import { HeroData } from "@/model/Hero"
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card"
 import Image from "@/components/next-image"
-import { ZoomIn } from "lucide-react"
+import { Shirt, ZoomIn } from "lucide-react"
 import ImageZoomModal from "@/components/image-modal"
+import { Badge } from "@/components/ui/badge"
+import { usePreloadNearbyImages } from "@/hooks/use-preload-nearby-images"
+import { getCostumeCategories } from "@/lib/costume-categories"
 
 interface Costume {
 	name: string
@@ -23,23 +27,10 @@ export default function Costumes({ heroData, costumes }: CostumesProps) {
 	const [selectedCostume, setSelectedCostume] = useState<string | null>(costumes.length > 0 ? costumes[0].name : null)
 	const [isModalOpen, setIsModalOpen] = useState(false)
 
-	useEffect(() => {
-		const currentIndex = costumes.findIndex((costume) => costume.name === selectedCostume)
-		if (currentIndex === -1) return
-
-		// Warm the original images used by the modal, rather than the optimized thumbnails.
-		const basePath = process.env.NEXT_PUBLIC_BASE_PATH || ""
-		const nearbyPaths = new Set(
-			[0, -1, 1].map((offset) => costumes[(currentIndex + offset + costumes.length) % costumes.length].path),
-		)
-
-		for (const path of nearbyPaths) {
-			const image = new window.Image()
-			image.src = `${basePath}/kingsraid-data/assets/${path}`
-			// Decode ahead of navigation too; a failed preload must not block browsing.
-			void image.decode().catch(() => {})
-		}
-	}, [costumes, selectedCostume])
+	usePreloadNearbyImages(
+		costumes,
+		costumes.findIndex((costume) => costume.name === selectedCostume),
+	)
 
 	const handleImageClick = () => {
 		setIsModalOpen(true)
@@ -106,7 +97,17 @@ export default function Costumes({ heroData, costumes }: CostumesProps) {
 					{selectedCostume && selectedCostumeData ? (
 						<Card>
 							<CardHeader>
-								<CardTitle><Text>{selectedCostumeData.displayName.replace("%", "?")}</Text></CardTitle>
+								<CardTitle className="flex flex-wrap items-center gap-2">
+									<Text>{selectedCostumeData.displayName.replace("%", "?")}</Text>
+									{getCostumeCategories(selectedCostumeData.name).map(({ id, label }) => (
+										<Badge key={id} asChild variant="secondary">
+											<Link href={`/costumes?category=${id}`} prefetch={false}>
+												<Shirt aria-hidden="true" />
+												<Text>{label}</Text>
+											</Link>
+										</Badge>
+									))}
+								</CardTitle>
 							</CardHeader>
 							<CardContent>
 								<div className="flex justify-center">

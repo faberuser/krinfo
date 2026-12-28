@@ -52,6 +52,8 @@ export interface ModelViewerProps {
 	modelType?: "heroes" | "bosses" | "artifacts"
 	bossName?: string
 	voiceFiles?: VoiceFiles
+	/** Fill the parent element and start with the controls hidden, e.g. inside a dialog. */
+	compact?: boolean
 }
 
 export type VoiceLanguage = "en" | "jp" | "kr"

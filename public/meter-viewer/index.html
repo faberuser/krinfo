@@ -2214,21 +2214,69 @@ function wireCc(f) {
   $main.querySelectorAll('tr.ccr').forEach(tr => tr.onclick = () => { view.ccUid = view.ccUid === +tr.dataset.uid ? null : +tr.dataset.uid; draw(); });
 }
 
-// ---------- damage by phase (Velkazar) ----------
+// ---------- damage by phase (Velkazar, Xanadus) ----------
 // A Velkazar fight goes in rounds. He calls four caskets (skill 880161, lasting up to 20 s). When they are broken his CC gauge is empty and he
 // is groggy (880170), and four groggy caskets take their place (880175) for about 8 s. After that he is alone until the next caskets.
 // The times come from his own casts; without those, from the first hit on each set of caskets.
-const PHASES = [
+const VELK_PHASES = [
   { k: 'first', label: 'First caskets', color: '#6d8fe0', tip: 'From the moment he calls the four caskets until they are broken' },
   { k: 'groggy', label: 'Groggy caskets', color: '#e0874a', tip: 'From the CC gauge break until the four groggy caskets are gone, about 8 s later' },
   { k: 'alone', label: 'Velkazar alone', color: '#8b8d98', tip: 'No caskets up, including the start of the fight' },
 ];
 const CASKET_PHASE = { 8802: 0, 8804: 1 }, CASKET_SHARE = { 880161: 0, 880175: 1 };
 const GROGGY_MS = 8200, CASKET_MS = 20000;
+// Xanadus opens both Abyssal Stones when he starts Abyssal Nightmare (550340): from then on they pass what they take on to him (550346), until he
+// closes them again (550357), 14.8 s later in every log. In between, hits on the stones do nothing to him.
+const XANA_PHASES = [
+  { k: 'night', label: 'Abyssal Nightmare', color: '#a45be0', tip: 'From the start of the skill until the two stones close again, 14.8 s later. In this time the stones pass the damage they take on to Xanadus' },
+  { k: 'rest', label: 'Rest of the fight', color: '#8b8d98', tip: 'The stones are closed: hits on them do nothing to Xanadus' },
+];
+const NIGHT_MS = 14800;
+const PHASE_BOSS = {
+  8801: { name: 'Velkazar', phases: VELK_PHASES, hot: 1, rest: 2, spans: velkSpans, addPhase: CASKET_PHASE, share: CASKET_SHARE,
+    passed: 'Passed on by caskets', adds: 'On the caskets', addsTip: 'Hits on the caskets themselves',
+    note: 'A round starts when Velkazar calls his caskets and lasts until he calls the next ones. The CC gauge breaks between the first and the groggy caskets.',
+    // words for the buff timing: the moment and the phase that count
+    mark: 'the CC break', phase: 'the groggy phase', phasesText: 'groggy phases', title: 'up while Velkazar was groggy?', short: 'Groggy DMG', none: 'no caskets up', noneWhile: 'no caskets while it was on',
+    legend: `<span style="color:${VELK_PHASES[0].color}">first caskets</span> and <span style="color:${VELK_PHASES[1].color}">groggy caskets</span>`,
+    // the ones that can have debuffs. temp: they are only there in the hot phase. raises: the stats that raise the damage
+    foes: {
+      boss: { name: 'Velkazar', ids: [8801], raises: /Weakness$|^(Physical|Magical)?(DefensePower|Toughness)$/, note: 'Casket hits pass a share of their damage on to Velkazar, and debuffs on Velkazar raise that share. DEF and crit don\'t matter for it.' },
+      caskets: { name: 'Groggy caskets', the: 'the groggy caskets', ids: [8804], temp: true, one: 'caskets', all: 'the four caskets', def: true, raises: /Weakness$|^(Physical|Magical)?(DefensePower|Toughness|Defense|CriticalDodgeChance)$/, note: 'Debuffs on the groggy caskets raise the casket hits, and with that the share that is passed on to Velkazar. They count on top of the debuffs on Velkazar.' },
+    } },
+  5503: { name: 'Xanadus', phases: XANA_PHASES, hot: 0, rest: 1, spans: xanaSpans, addPhase: {}, addIds: [55031, 55032], share: { 550346: 0 },
+    passed: 'Passed on by stones', adds: 'On the stones', addsTip: 'Hits on the Abyssal Curse Stone and Abyssal Soul Stone themselves',
+    note: 'A round starts when Xanadus begins Abyssal Nightmare and lasts until the next one. Only in Abyssal Nightmare do the two stones pass damage on to him.',
+    mark: 'the start of Abyssal Nightmare', phase: 'Abyssal Nightmare', phasesText: 'Abyssal Nightmares', title: 'up during Abyssal Nightmare?', short: 'Nightmare DMG', none: 'no Abyssal Nightmare', noneWhile: 'no Abyssal Nightmare while it was on',
+    legend: `<span style="color:${XANA_PHASES[0].color}">Abyssal Nightmare</span>`,
+    foes: {
+      boss: { name: 'Xanadus', ids: [5503], def: true, raises: /Weakness$|^(Physical|Magical)?(DefensePower|Toughness|Defense)$/, note: 'The stones pass a share of their damage on to Xanadus, and debuffs on Xanadus raise that share. His DEF counts for it, crit doesn\'t.' },
+      stones: { name: 'Abyssal Stones', the: 'the Abyssal Stones', ids: [55031, 55032], one: 'stones', all: 'the two stones', def: true, raises: /Weakness$|^(Physical|Magical)?(DefensePower|Toughness|Defense|CriticalDodgeChance)$/, note: 'Debuffs on the stones raise the stone hits, and with that the share that is passed on to Xanadus. They count on top of the debuffs on Xanadus.' },
+    } },
+};
+const phaseBoss = f => PHASE_BOSS[f.boss?.creature];
 function phaseData(f) {
   if (f._phases !== undefined) return f._phases;
-  const b = f.boss;
-  if (!b || b.creature !== 8801) return f._phases = null;
+  const D = phaseBoss(f), P = D ? D.spans(f, f.boss) : null;
+  return f._phases = P && { ...P, D };
+}
+function xanaSpans(f, b) {
+  const casts = skill => [...new Set(f.casts.filter(c => c.uid === b.uid && c.skill === skill).map(c => c.ms))].sort((x, y) => x - y);
+  let opens = casts(550340); const closes = casts(550357);
+  // without his casts: from the first damage the stones pass on
+  if (!opens.length) opens = f.hits.filter(h => h.skill === 550346).map(h => h.ms).sort((x, y) => x - y).filter((t, i, a) => !i || t - a[i - 1] > 10000);
+  if (!opens.length) return null;
+  const spans = []; let at = f.t0, round = 0;
+  opens.forEach((t, i) => {
+    if (t > at) spans.push({ p: 1, from: at, to: t, round });
+    round++;
+    at = Math.min(closes.find(c => c > t && c <= t + 20000) ?? t + NIGHT_MS, opens[i + 1] ?? Infinity, f.tEnd);
+    spans.push({ p: 0, from: t, to: at, round });
+  });
+  if (f.tEnd > at) spans.push({ p: 1, from: at, to: f.tEnd, round });
+  return { spans, rounds: round };
+}
+function velkSpans(f, b) {
   const sets = [...new Set(enemySets(f).values())].filter(s => s.creature in CASKET_PHASE && Number.isFinite(s.from));
   const once = list => [...new Set(list)].sort((a, c) => a - c).filter((t, i, a) => !i || t - a[i - 1] > 5000);
   const starts = (skill, creature) => {
@@ -2237,7 +2285,7 @@ function phaseData(f) {
   };
   const lastHit = (creature, from, to) => maxOf(sets.filter(s => s.creature === creature && s.from >= from && s.from < to).map(s => s.to), 0);
   const firsts = starts(880161, 8802), groggys = starts(880170, 8804);
-  if (!firsts.length && !groggys.length) return f._phases = null;
+  if (!firsts.length && !groggys.length) return null;
   const marks = [...firsts.map(t => [t, 0]), ...groggys.map(t => [t, 1])].sort((a, c) => a[0] - c[0] || a[1] - c[1]);
   const spans = []; let at = f.t0, round = 0;   // spans: { p: phase, from, to, round }; round 0 is the start, before the first caskets
   marks.forEach(([t, p], i) => {
@@ -2248,13 +2296,13 @@ function phaseData(f) {
     spans.push({ p, from: t, to: at, round });
   });
   if (f.tEnd > at) spans.push({ p: 2, from: at, to: f.tEnd, round });
-  return f._phases = { spans, rounds: round };
+  return { spans, rounds: round };
 }
 function phaseSums(f) {
   const P = phaseData(f);
   if (!P) return null;
-  const n = P.rounds + 1, cell = () => ({ dmg: 0, direct: 0, passed: 0, casket: 0, ms: 0 });
-  const by = Array.from({ length: n }, () => [cell(), cell(), cell()]), heroes = new Map();
+  const { D } = P, isAdd = cr => cr in D.addPhase || !!D.addIds?.includes(cr), n = P.rounds + 1, cell = () => ({ dmg: 0, direct: 0, passed: 0, casket: 0, ms: 0 });
+  const by = Array.from({ length: n }, () => D.phases.map(cell)), heroes = new Map();
   for (const s of P.spans) by[s.round][s.p].ms += s.to - s.from;
   const casketRound = new Map();   // each casket belongs to the round it was first hit in
   const spanAt = ms => { for (let i = P.spans.length - 1; i >= 0; i--) if (ms >= P.spans[i].from) return P.spans[i]; return P.spans[0]; };
@@ -2263,11 +2311,11 @@ function phaseSums(f) {
     if (!u || u.team !== f.myTeam || !counted(h)) continue;
     const s = spanAt(h.ms), cr = f.units.get(h.tgt)?.creature;
     // a hit on a casket, or its share to the boss, belongs to that casket's phase, also in the instant the phase changes
-    const own = CASKET_PHASE[cr] ?? (h.pass ? CASKET_SHARE[h.skill] : undefined), p = own ?? s.p;
-    if (cr in CASKET_PHASE && !casketRound.has(h.tgt)) casketRound.set(h.tgt, s.round);
+    const own = D.addPhase[cr] ?? (h.pass ? D.share[h.skill] : undefined), p = own ?? s.p;
+    if (cr in D.addPhase && !casketRound.has(h.tgt)) casketRound.set(h.tgt, s.round);
     const round = casketRound.get(h.tgt) ?? s.round, c = by[round][p];
-    c.dmg += h.dmg; c[cr in CASKET_PHASE ? 'casket' : h.pass ? 'passed' : 'direct'] += h.dmg;
-    let r = heroes.get(u.uid); if (!r) heroes.set(u.uid, r = { u, by: Array.from({ length: n }, () => [0, 0, 0]) });
+    c.dmg += h.dmg; c[isAdd(cr) ? 'casket' : h.pass ? 'passed' : 'direct'] += h.dmg;
+    let r = heroes.get(u.uid); if (!r) heroes.set(u.uid, r = { u, by: Array.from({ length: n }, () => D.phases.map(() => 0)) });
     r.by[round][p] += h.dmg;
   }
   return { ...P, by, heroes: [...heroes.values()] };
@@ -2275,6 +2323,7 @@ function phaseSums(f) {
 function drawPhases(f) {
   const D = phaseSums(f);
   if (!D) return '';
+  const T = D.D, PHASES = T.phases;
   const dash = '<span class="dash">-</span>', rounds = D.rounds, sel = view.phRound > 0 && view.phRound <= rounds ? view.phRound : 0;
   const use = sel ? [sel] : D.by.map((_, i) => i);
   const sum = (get) => use.reduce((s, r) => s + get(r), 0);
@@ -2286,36 +2335,34 @@ function drawPhases(f) {
   const phases = PHASES.map((p, i) => { const t = tot[i]; return `<tr><td><span class="bar" style="width:${t.dmg / top * 100}%;background:${p.color}"></span><div class="cell">${name(p)}</div></td>
     <td>${t.ms ? sec(t.ms) : dash}</td><td>${t.dmg ? fmt(t.dmg) : dash}</td><td>${pct(t.dmg / all * 100)}</td><td>${t.ms && t.dmg ? fmt(t.dmg / t.ms * 1000) : dash}</td>
     <td>${val(t.passed, t.dmg)}</td><td>${val(t.direct, t.dmg)}</td><td>${val(t.casket, t.dmg)}</td></tr>`; }).join('');
-  const hs = D.heroes.map(h => { const v = PHASES.map((_, p) => sum(r => h.by[r][p])); return { u: h.u, v, dmg: v[0] + v[1] + v[2] }; }).filter(h => h.dmg).sort((a, b) => b.dmg - a.dmg);
+  const hs = D.heroes.map(h => { const v = PHASES.map((_, p) => sum(r => h.by[r][p])); return { u: h.u, v, dmg: v.reduce((a, b) => a + b, 0) }; }).filter(h => h.dmg).sort((a, b) => b.dmg - a.dmg);
   const heroes = hs.map(h => `<tr class="r" data-uid="${h.u.uid}"><td><span class="bar" style="width:${h.dmg / hs[0].dmg * 100}%;background:${colorOf(f, h.u.uid)}"></span><div class="cell">${heroIcon(h.u)}<span>${esc(h.u.name || '?')}</span></div></td>
     ${h.v.map((v, p) => `<td title="Share of the team's damage in this phase">${val(v, tot[p].dmg || 1)}</td>`).join('')}<td>${fmt(h.dmg)}</td></tr>`).join('');
   const rd = D.by.map((c, r) => { const t = D.spans.find(s => s.round === r); if (!t) return '';
-    return `<tr class="${r && r === sel ? 'on' : ''}"><td>${r ? `Round ${r}` : 'Start'} <span class="muted">${secs(t.from - f.t0)}</span></td>${c.map(x => `<td>${x.ms || x.dmg ? `${x.dmg ? fmt(x.dmg) : dash} <span class="muted">in ${sec(x.ms)}</span>` : dash}</td>`).join('')}<td>${fmt(c[0].dmg + c[1].dmg + c[2].dmg)}</td></tr>`; }).join('');
+    return `<tr class="${r && r === sel ? 'on' : ''}"><td>${r ? `Round ${r}` : 'Start'} <span class="muted">${secs(t.from - f.t0)}</span></td>${c.map(x => `<td>${x.ms || x.dmg ? `${x.dmg ? fmt(x.dmg) : dash} <span class="muted">in ${sec(x.ms)}</span>` : dash}</td>`).join('')}<td>${fmt(c.reduce((a, x) => a + x.dmg, 0))}</td></tr>`; }).join('');
   const heads = PHASES.map(p => `<th title="${esc(p.tip)}">${p.label}</th>`).join('');
   return `<div class="card" id="phases"><h3 class="hrow">Damage by phase <span class="sp"></span>${rounds > 1 ? pick('phRound', 0, [[0, 'All'], ...Array.from({ length: rounds }, (_, i) => [i + 1, String(i + 1)])], 'Round') : ''}</h3>
-    <div class="tscroll"><table><thead><tr><th>Phase</th><th>Time</th><th>DMG</th><th title="Share of all damage">D%</th><th>DPS</th><th title="${esc(PASS_TIP)}">Passed on by caskets</th><th title="Hits on Velkazar himself">Direct on Velkazar</th><th title="Hits on the caskets themselves">On the caskets</th></tr></thead><tbody>${phases}</tbody></table></div>
+    <div class="tscroll"><table><thead><tr><th>Phase</th><th>Time</th><th>DMG</th><th title="Share of all damage">D%</th><th>DPS</th><th title="${esc(PASS_TIP)}">${T.passed}</th><th title="Hits on ${T.name} himself">Direct on ${T.name}</th><th title="${T.addsTip}">${T.adds}</th></tr></thead><tbody>${phases}</tbody></table></div>
     <h3 style="margin-top:16px">By hero${sel ? ` <span class="muted">(round ${sel})</span>` : ''}</h3><div class="tscroll"><table><thead><tr><th>Hero</th>${heads}<th>Total</th></tr></thead><tbody>${heroes}</tbody></table></div>
     <h3 style="margin-top:16px">By round</h3><div class="tscroll"><table><thead><tr><th>Round <span class="muted">starts</span></th>${heads}<th>Total</th></tr></thead><tbody>${rd}</tbody></table></div>
-    <p class="muted" style="margin:8px 0 0">A round starts when Velkazar calls his caskets and lasts until he calls the next ones. The CC gauge breaks between the first and the groggy caskets.</p></div>`;
+    <p class="muted" style="margin:8px 0 0">${T.note}</p></div>`;
 }
 
 // ---------- buff timing against the phases ----------
-// For the hero that has the buffs: was each buff up in every groggy window, and when was it used? Buff times come from whoData (sampled twice a
+// For the hero that has the buffs: was each buff up in every hot phase (Velkazar groggy, Abyssal Nightmare), and when was it used? Buff times come from whoData (sampled twice a
 // second from plugin 0.1.26 on, else only seen at the hero's hits), the uses from the givers' skill casts.
 const PB_STATES = {
-  full: ['Full', '#35683b', 'on for at least 90% of the groggy phase'], early: ['Too early', '#8f6322', 'ran out before the groggy phase was over, or shortly before it began'],
-  late: ['Late', '#355a85', 'came after the groggy phase had started'], part: ['Gaps', '#5f5b34', 'on for a part of the groggy phase'],
-  off: ['Not up', '#5b2c31', 'not on in the groggy phase'], dead: ['Dead', '#2c2d35', 'the hero was dead'],
+  full: ['Full', '#35683b', 'on for at least 90% of {phase}'], early: ['Too early', '#8f6322', 'ran out before {phase} was over, or shortly before it began'],
+  late: ['Late', '#355a85', 'came after {phase} had started'], part: ['Gaps', '#5f5b34', 'on for a part of {phase}'],
+  off: ['Not up', '#5b2c31', 'not on in {phase}'], dead: ['Dead', '#2c2d35', 'the hero was dead'],
 };
 // A skill's own parts, its perk and its unique effects are one buff: 4110, 4113 and perk 60004110 are all Mediana's S1.
 const skillFamily = k => k >= 93000000 && k < 94000000 ? 'sw' + Math.floor(k / 100) : k >= 60001000 && k < 60100000 ? Math.floor((k - 60000000) / 10) : k >= 1000 && k < 100000 ? Math.floor(k / 10) : 'x' + k;
 // The boss or the four groggy caskets as the one that has the debuffs. A casket hit passes a fixed share of what the casket took on to the boss
 // (84% on every groggy hit), and the boss's DMG taken counts on top, so a debuff helps on both and each has its own list.
 // Rows come from the samples (a row when something changed, plugin 0.1.28+) and from every hit on it.
-const PB_FOES = { boss: 8801, caskets: 8804 };
-const PB_RAISES = { boss: /Weakness$|^(Physical|Magical)?(DefensePower|Toughness)$/, caskets: /Weakness$|^(Physical|Magical)?(DefensePower|Toughness|Defense|CriticalDodgeChance)$/ };
 function foeLanes(f, key) {
-  const lanes = new Map(), is = uid => f.units.get(uid)?.creature === PB_FOES[key];
+  const lanes = new Map(), P = phaseData(f), F1 = P.D.foes[key], is = uid => F1.ids.includes(f.units.get(uid)?.creature);
   const at = uid => { let l = lanes.get(uid); if (!l) lanes.set(uid, l = { rows: [], first: Infinity, end: f.tEnd }); return l; };
   for (const r of f.raw.foes || []) if (is(r[1])) { const l = at(r[1]); l.rows.push({ ms: r[0], bs: r[2], harms: r[3] }); l.first = Math.min(l.first, r[0]); }
   for (const h of f.hits) if (is(h.tgt)) {
@@ -2325,13 +2372,13 @@ function foeLanes(f, key) {
   for (const l of lanes.values()) {
     l.rows.sort((a, b) => a.ms - b.ms);
     // caskets leave with the groggy phase, without a killing hit
-    if (key === 'caskets') { const w = phaseData(f).spans.find(x => x.p === 1 && l.first >= x.from - 500 && l.first < x.to); l.end = Math.min(l.end, w ? w.to : l.rows[l.rows.length - 1]?.ms ?? l.first); }
+    if (F1.temp) { const w = P.spans.find(x => x.p === P.D.hot && l.first >= x.from - 500 && l.first < x.to); l.end = Math.min(l.end, w ? w.to : l.rows[l.rows.length - 1]?.ms ?? l.first); }
   }
   return lanes;
 }
 const strongest = (m, stat, v) => { if (Math.abs(v) > Math.abs(m.get(stat) || 0)) m.set(stat, v); };
 function foeGroups(f, key, lanes, join) {
-  const groups = [], by = new Map(), stats = new Map();
+  const F1 = phaseBoss(f).foes[key], groups = [], by = new Map(), stats = new Map();
   for (const [lane, l] of lanes) {
     const open = new Map();
     const close = (k, to) => { const [g, from] = open.get(k); if (!g.on.has(lane)) g.on.set(lane, []); g.on.get(lane).push([from, Math.max(from, to)]); open.delete(k); };
@@ -2357,7 +2404,7 @@ function foeGroups(f, key, lanes, join) {
     for (const [lane, ivs] of g.on) g.on.set(lane, join(ivs));
     let m = null; for (const k of g.skills) for (const [s, v] of stats.get(`${g.who}|${k}`) || []) strongest(m ||= new Map(), s, v);
     g.stats = m;
-    g.dmg = m ? [...m].some(([s, v]) => PB_RAISES[key].test(s) && (/Weakness$/.test(s) ? v > 0 : v < 0)) : !f.raw.harms?.length && [...g.skills].some(k => { const x = src.get(`${g.who}|${k}`); return x?.has('DMG taken') || key === 'caskets' && x?.has('DEF down'); });
+    g.dmg = m ? [...m].some(([s, v]) => F1.raises.test(s) && (/Weakness$/.test(s) ? v > 0 : v < 0)) : !f.raw.harms?.length && [...g.skills].some(k => { const x = src.get(`${g.who}|${k}`); return x?.has('DMG taken') || F1.def && x?.has('DEF down'); });
   }
   return groups;
 }
@@ -2402,14 +2449,14 @@ function swName(f, k, name) {
 function phaseBuffs(f, uid) {
   const memo = f._pb || (f._pb = new Map()), id = `${uid}|${!!view.mergePartners}|${!!view.ownDmg}`;
   if (memo.has(id)) return memo.get(id);
-  const W = whoData(f), P = phaseData(f), foe = uid in PB_FOES, H = foe ? null : W.heroes.find(x => x.u.uid === uid), slack = foe ? 300 : W.sampled ? W.step + 100 : 1000;
-  const wins = P.spans.filter(s => s.p === 1), useful = P.spans.filter(s => s.p !== 2);
+  const W = whoData(f), P = phaseData(f), foe = P.D.foes[uid], H = foe ? null : W.heroes.find(x => x.u.uid === uid), slack = foe ? 300 : W.sampled ? W.step + 100 : 1000;
+  const wins = P.spans.filter(s => s.p === P.D.hot), useful = P.spans.filter(s => s.p !== P.D.rest);
   const join = list => { const out = []; for (const [a, b] of list.sort((x, y) => x[0] - y[0])) { const l = out[out.length - 1]; if (l && a <= l[1] + slack) l[1] = Math.max(l[1], b); else out.push([a, b]); } return out; };
   const overlap = (ivs, a, b) => ivs.reduce((s, [x, y]) => s + Math.max(0, Math.min(y, b) - Math.max(x, a)), 0);
   const alive = []; H?.s.forEach((s, i) => { if (!s.dead) alive.push([s.ms, H.s[i + 1]?.ms ?? f.tEnd]); });
   // a lane per one that can have it: the hero or the boss, or each casket. lives: when it was there
   const lanes = foe ? foeLanes(f, uid) : null;
-  const lives = foe ? new Map([...lanes].map(([k, l]) => [k, [[uid === 'boss' ? f.t0 : l.first, l.end]]])) : new Map([[uid, W.sampled ? join(alive) : [[f.t0, f.tEnd]]]]);
+  const lives = foe ? new Map([...lanes].map(([k, l]) => [k, [[foe.temp ? l.first : f.t0, l.end]]])) : new Map([[uid, W.sampled ? join(alive) : [[f.t0, f.tEnd]]]]);
   const allOf = (m, a, b) => { let n = 0; for (const x of m.values()) n += overlap(x, a, b); return n; }, lived = Math.max(1, allOf(lives, f.t0, f.tEnd));
   // rows of one skill that are up at the same times are one buff
   const groups = [];
@@ -2429,29 +2476,29 @@ function phaseBuffs(f, uid) {
   }
   if (!foe) groups.push(...hitOnlyGroups(f, uid, new Set(groups.map(g => g.fam))));
   const raises = new Set(f.srcs.filter(s => s.stat !== 'DMG taken' && s.stat !== 'DEF down').map(s => `${f.units.get(s.from)?.partnerOf ? s.from : f.top(s.from)?.uid}|${s.skill}`));
-  const hits = f.hits.filter(h => counted(h) && (foe ? f.units.get(h.tgt)?.creature === PB_FOES[uid] && f.top(h.src)?.team === f.myTeam : f.top(h.src)?.uid === uid) && wins.some(w => h.ms >= w.from && h.ms <= w.to)), dealt = hits.reduce((s, h) => s + h.dmg, 0);
+  const hits = f.hits.filter(h => counted(h) && (foe ? foe.ids.includes(f.units.get(h.tgt)?.creature) && f.top(h.src)?.team === f.myTeam : f.top(h.src)?.uid === uid) && wins.some(w => h.ms >= w.from && h.ms <= w.to)), dealt = hits.reduce((s, h) => s + h.dmg, 0);
   const always = [], timed = [];
   for (const g of groups) {
     const r = g.r = [...g.rows].sort((a, b) => a.b.skill - b.b.skill)[0], giver = f.units.get(g.who);
     g.name = swName(f, r.b.skill, r.name); if (!foe) { g.on = new Map([[uid, g.ivs]]); g.dmg = g.rows.some(x => raises.has(`${x.who}|${x.b.skill}`)); }
-    if (g.always || uid !== 'caskets' && allOf(g.on, f.t0, f.tEnd) >= .9 * lived) { always.push(g); continue; }
+    if (g.always || !foe?.temp && allOf(g.on, f.t0, f.tEnd) >= .9 * lived) { always.push(g); continue; }
     // the uses that put it on this hero: a skill the giver casts, landing within 2 s
     g.casts = f.casts.filter(c => c.uid === g.who && `${g.who}|${skillFamily(c.skill)}` === g.fam && !['', 'A', 'S4', 'S5'].includes(slotOf(giver, c.skill)))
       .map(c => c.ms).sort((a, b) => a - b).filter((t, i, a) => (!i || t - a[i - 1] > 300) && g.ivs.some(([x, y]) => x <= t + 2000 && y > t));
-    // a use is wasted when nothing it covered was a casket or groggy phase
+    // a use is wasted when nothing it covered was one of the boss's phases
     g.wasted = g.casts.filter((t, i) => { const iv = g.ivs.find(([x, y]) => x <= t + 2000 && y > t), a = Math.max(t, iv[0]), b = Math.min(iv[1], g.casts[i + 1] ?? Infinity); return !useful.some(s => a < s.to && b > s.from); });
     g.cells = wins.map((w, i) => {
-      const len = allOf(lives, w.from, w.to), firsts = uid === 'caskets' ? [...lives.values()].map(x => x[0][0]).filter(t => t >= w.from && t < w.to) : [], start = firsts.length ? minOf(firsts) : w.from, before = wins[i - 1]?.to ?? f.t0;
+      const len = allOf(lives, w.from, w.to), firsts = foe?.temp ? [...lives.values()].map(x => x[0][0]).filter(t => t >= w.from && t < w.to) : [], start = firsts.length ? minOf(firsts) : w.from, before = wins[i - 1]?.to ?? f.t0;
       if (len < .25 * (w.to - w.from)) return { w, state: 'dead', part: 0 };
       const part = Math.min(1, allOf(g.on, w.from, w.to) / len), on = g.ivs.filter(([a, b]) => b > w.from && a < w.to);
       // the use to show: the one that was on when the phase began, else the first one in it, else the last one before
       const uses = g.casts.filter(t => t < w.to && t > before), pre = uses.filter(t => t <= w.from).pop(), lasts = pre != null && g.ivs.some(([a, b]) => a <= pre + 2000 && a < w.to && b > w.from && b > pre);
       const cast = lasts ? pre : uses.find(t => t > w.from) ?? pre, c = { w, part, cast };
-      if (uid === 'caskets') { const there = [...lives].filter(([, x]) => overlap(x, w.from, w.to) > 0); c.of = there.length; c.on = there.filter(([k]) => overlap(g.on.get(k) || [], w.from, w.to) > 0).length; }
+      if (foe?.one) { const there = [...lives].filter(([, x]) => overlap(x, w.from, w.to) > 0); c.of = there.length; c.on = there.filter(([k]) => overlap(g.on.get(k) || [], w.from, w.to) > 0).length; }
       const ended = maxOf(g.ivs.filter(([, b]) => b <= w.from).map(x => x[1]), -Infinity);
       if (part >= .9) c.state = 'full';
-      else if (part < .05) { c.state = uid !== 'caskets' && ended > Math.max(before, w.from - 15000) && (cast != null || !g.casts.length) ? 'early' : 'off'; if (c.state === 'early') c.gap = w.from - ended; }
-      else if (uid === 'caskets' && c.on < c.of) c.state = 'part';
+      else if (part < .05) { c.state = !foe?.temp && ended > Math.max(before, w.from - 15000) && (cast != null || !g.casts.length) ? 'early' : 'off'; if (c.state === 'early') c.gap = w.from - ended; }
+      else if (foe?.one && c.on < c.of) c.state = 'part';
       else if (on[0][0] <= start + 600 && on.length === 1 && on[0][1] < w.to - 300) { c.state = 'early'; c.left = w.to - on[0][1]; }
       else if (on[0][0] > start + 600 && on.length === 1 && on[0][1] >= w.to - 600) { c.state = 'late'; c.late = on[0][0] - w.from; }
       else c.state = 'part';
@@ -2468,42 +2515,43 @@ function phaseBuffs(f, uid) {
 }
 function drawPhaseBuffs(f) {
   if (!f.hasBuffs) return '';
-  const W = whoData(f), D = phaseSums(f); if (!W.heroes.length || !D.spans.some(s => s.p === 1)) return '';
-  const groggy = new Map(D.heroes.map(h => [h.u.uid, h.by.reduce((s, r) => s + r[1], 0)]));
+  const W = whoData(f), D = phaseSums(f); if (!W.heroes.length || !D.spans.some(s => s.p === D.D.hot)) return '';
+  const T = D.D, FO = T.foes, PHASES = T.phases;
+  const groggy = new Map(D.heroes.map(h => [h.u.uid, h.by.reduce((s, r) => s + r[T.hot], 0)]));
   const list = [...W.heroes].sort((a, b) => (groggy.get(b.u.uid) || 0) - (groggy.get(a.u.uid) || 0));
-  const hasFoe = k => f.hits.some(h => f.units.get(h.tgt)?.creature === PB_FOES[k] && h.ds >= 0), foes = [['boss', 'Velkazar'], ['caskets', 'Groggy caskets']].filter(([k]) => hasFoe(k));
+  const hasFoe = k => f.hits.some(h => FO[k].ids.includes(f.units.get(h.tgt)?.creature) && h.ds >= 0), foes = Object.entries(FO).map(([k, x]) => [k, x.name]).filter(([k]) => hasFoe(k));
   const foe = foes.find(([k]) => k === view.phHero)?.[1], uid = foe || list.some(H => H.u.uid === view.phHero) ? view.phHero : list[0].u.uid, B = phaseBuffs(f, uid);
   const name = u => f.units.get(u)?.name || f.top(u)?.name || '?', s1 = ms => `${+(ms / 1000).toFixed(1)} s`;
   const rows = B.timed.filter(g => (view.phShow || 0) || g.dmg), rounds = D.rounds, sel = view.phRound > 0 && view.phRound <= rounds ? view.phRound : 0;
-  const rel = (t, w) => Math.abs(t - w.from) < 50 ? 'right at the CC break' : `${s1(Math.abs(t - w.from))} ${t < w.from ? 'before' : 'after'} the CC break`;
+  const rel = (t, w) => Math.abs(t - w.from) < 50 ? `right at ${T.mark}` : `${s1(Math.abs(t - w.from))} ${t < w.from ? 'before' : 'after'} ${T.mark}`;
   const cell = (g, c) => {
-    const [label, color, text] = PB_STATES[c.state], more = c.gap != null ? `Ran out ${s1(c.gap)} before the CC break` : c.left != null ? `Ran out ${s1(c.left)} before the groggy phase was over` : c.late != null ? `Came ${s1(c.late)} after the CC break` : '';
-    const tip = `Round ${c.w.round}: ${label}, ${text}\n${c.state === 'dead' ? '' : `Covered ${Math.round(c.part * 100)}% of it${c.of ? `, on ${c.on} of ${c.of} caskets` : ''}\n`}${more ? more + '\n' : ''}${c.cast != null ? `${name(g.who)} used it at ${secs1(c.cast - f.t0)}, ${rel(c.cast, c.w)}` : ''}`.trim();
+    const [label, color, t0] = PB_STATES[c.state], text = t0.replace('{phase}', T.phase), more = c.gap != null ? `Ran out ${s1(c.gap)} before ${T.mark}` : c.left != null ? `Ran out ${s1(c.left)} before ${T.phase} was over` : c.late != null ? `Came ${s1(c.late)} after ${T.mark}` : '';
+    const tip = `Round ${c.w.round}: ${label}, ${text}\n${c.state === 'dead' ? '' : `Covered ${Math.round(c.part * 100)}% of it${c.of ? `, on ${c.on} of ${c.of} ${FO[uid].one}` : ''}\n`}${more ? more + '\n' : ''}${c.cast != null ? `${name(g.who)} used it at ${secs1(c.cast - f.t0)}, ${rel(c.cast, c.w)}` : ''}`.trim();
     return `<td class="pbc${c.w.round === sel ? ' on' : ''}" style="background:${color}" data-t="${esc(tip)}">${c.state === 'dead' ? '-' : Math.round(c.part * 100) + '%'}<small>${c.cast != null && c.state !== 'dead' ? `${c.cast < c.w.from ? '−' : '+'}${(Math.abs(c.cast - c.w.from) / 1000).toFixed(1)}s` : '&nbsp;'}</small></td>`;
   };
   // what a debuff does, at its strongest; short: only what raises damage
-  const does = (g, short) => g.does ? g.does : g.stats ? statLines([...g.stats].sort(([a], [b]) => /Weakness$/.test(b) - /Weakness$/.test(a)).filter(([s]) => !short || PB_RAISES[uid].test(s)).map(([s, v]) => [s, signed(s, v)])).join(short ? ', ' : '\n').replace(/<[^>]+>/g, '') : '';
+  const does = (g, short) => g.does ? g.does : g.stats ? statLines([...g.stats].sort(([a], [b]) => /Weakness$/.test(b) - /Weakness$/.test(a)).filter(([s]) => !short || FO[uid].raises.test(s)).map(([s, v]) => [s, signed(s, v)])).join(short ? ', ' : '\n').replace(/<[^>]+>/g, '') : '';
   const body = rows.map(g => { const live = g.cells.filter(c => c.state !== 'dead'), full = live.filter(c => c.state === 'full').length;
     return `<tr><td><div class="cell">${buffIcon(f, g.r)}<span data-t="${esc(g.name + '\n' + (g.hitOnly ? `${name(g.who)} · seen only on this hero\'s hits` : buffName(f, g.r)) + (does(g) ? '\n' + does(g) : ''))}">${esc(g.name)}<span class="muted" style="display:block;overflow:hidden;text-overflow:ellipsis">${esc(name(g.who))}${does(g, true) ? ' · ' + esc(does(g, true)) : ''}</span></span></div></td>
       <td>${g.share == null ? '<span class="dash">-</span>' : pct(g.share * 100)}</td><td>${full}<span class="muted">/${live.length}</span></td>
-      ${uid === 'caskets' ? '' : `<td>${g.casts.length ? `${g.casts.length}${g.wasted.length ? ` <span class="pbw" data-t="${esc(`${g.wasted.length} of ${g.casts.length} uses had no caskets up while they lasted:\n${g.wasted.map(t => secs1(t - f.t0)).join(', ')}`)}">${g.wasted.length} outside</span>` : ''}` : '<span class="muted">by itself</span>'}</td>`}${g.cells.map(c => cell(g, c)).join('')}</tr>`; }).join('');
+      ${FO[uid]?.temp ? '' : `<td>${g.casts.length ? `${g.casts.length}${g.wasted.length ? ` <span class="pbw" data-t="${esc(`${g.wasted.length} of ${g.casts.length} uses had ${T.none} while they lasted:\n${g.wasted.map(t => secs1(t - f.t0)).join(', ')}`)}">${g.wasted.length} outside</span>` : ''}` : '<span class="muted">by itself</span>'}</td>`}${g.cells.map(c => cell(g, c)).join('')}</tr>`; }).join('');
   // the same buffs over time, with the phases behind them
-  const span = sel ? D.spans.filter(s => s.round === sel) : null, g0 = span?.find(s => s.p === 1), a = span ? Math.max(f.t0, span[0].from - 20000) : f.t0, z = span ? Math.min(f.tEnd, (g0 || span[0]).to + 6000) : f.tEnd;
+  const span = sel ? D.spans.filter(s => s.round === sel) : null, g0 = span?.find(s => s.p === T.hot), a = span ? Math.max(f.t0, span[0].from - 20000) : f.t0, z = span ? Math.min(f.tEnd, (g0 || span[0]).to + 6000) : f.tEnd;
   const pos = ms => Math.max(0, Math.min(100, (ms - a) / Math.max(1, z - a) * 100)), wide = (x, y) => `left:${pos(x).toFixed(2)}%;width:${(pos(y) - pos(x)).toFixed(2)}%`;
-  const bands = D.spans.filter(s => s.p !== 2 && s.to > a && s.from < z).map(s => `<div class="pbb" style="${wide(s.from, s.to)};background:${PHASES[s.p].color}"></div>`).join('');
+  const bands = D.spans.filter(s => s.p !== T.rest && s.to > a && s.from < z).map(s => `<div class="pbb" style="${wide(s.from, s.to)};background:${PHASES[s.p].color}"></div>`).join('');
   const grid = niceTicks(z - a, 10), col = g => colorOf(f, g.who);
   const near = t => B.wins.reduce((m, w) => !m || Math.abs(t - w.from) < Math.abs(t - m.from) ? w : m, null);
   const lines = rows.map(g => `<div class="bl">${buffIcon(f, g.r)}<div><span>${esc(g.name)}</span><span class="muted">${esc(name(g.who))}</span></div></div><div class="bt" style="cursor:default;height:30px">${bands}${g.ivs.filter(([x, y]) => y > a && x < z).map(([x, y]) =>
       `<i style="${wide(x, y)};top:9px;height:12px;background:${col(g)}" data-t="${esc(`${g.name}\nOn from ${secs1(x - f.t0)} to ${secs1(y - f.t0)} (${s1(y - x)})\nStarted ${rel(x, near(x))}`)}"></i>`).join('')}${g.casts.filter(t => t >= a && t <= z).map(t =>
-      `<b class="pbu${g.wasted.includes(t) ? ' w' : ''}" style="left:${pos(t).toFixed(2)}%" data-t="${esc(`${name(g.who)} used ${g.name} at ${secs1(t - f.t0)}\n${rel(t, near(t))}${g.wasted.includes(t) ? '\nOutside: no caskets while it was on' : ''}`)}"></b>`).join('')}</div>`).join('');
-  return `<div class="card" id="phbuffs"><h3 class="hrow">Buff and debuff timing <span class="muted">(up while Velkazar was groggy?)</span><span class="sp"></span>${pick('phShow', 0, [[0, 'Raises damage'], [1, 'All']], 'Show')}
+      `<b class="pbu${g.wasted.includes(t) ? ' w' : ''}" style="left:${pos(t).toFixed(2)}%" data-t="${esc(`${name(g.who)} used ${g.name} at ${secs1(t - f.t0)}\n${rel(t, near(t))}${g.wasted.includes(t) ? `\nOutside: ${T.noneWhile}` : ''}`)}"></b>`).join('')}</div>`).join('');
+  return `<div class="card" id="phbuffs"><h3 class="hrow">Buff and debuff timing <span class="muted">(${T.title})</span><span class="sp"></span>${pick('phShow', 0, [[0, 'Raises damage'], [1, 'All']], 'Show')}
       <select id="phHero"><optgroup label="Buffs on">${list.map(H => `<option value="${H.u.uid}"${H.u.uid === uid ? ' selected' : ''}>${esc(H.u.name || 'Unit ' + H.u.uid)}</option>`).join('')}</optgroup>${foes.length ? `<optgroup label="Debuffs on">${foes.map(([k, n]) => `<option value="${k}"${k === uid ? ' selected' : ''}>${n}</option>`).join('')}</optgroup>` : ''}</select></h3>
-    ${foe ? `<p class="muted">${uid === 'boss' ? 'Casket hits pass a share of their damage on to Velkazar, and debuffs on Velkazar raise that share. DEF and crit don\'t matter for it.' : 'Debuffs on the groggy caskets raise the casket hits, and with that the share that is passed on to Velkazar. They count on top of the debuffs on Velkazar.'}</p>` : ''}
-    ${rows.length ? `<div class="legend" style="margin-bottom:6px">${Object.values(PB_STATES).slice(0, 5).map(([l, c, t]) => `<span title="${esc(t)}"><i style="background:${c}"></i>${l}</span>`).join('')}</div>
-    <div class="bwrap"><table class="pbt"><thead><tr><th>${foe ? 'Debuff' : 'Buff'}</th><th title="${foe ? `Share of the team's damage to ${uid === 'boss' ? 'Velkazar' : 'the groggy caskets'} in the groggy phases that landed with the debuff on` : `Share of this hero's damage in the groggy phases that was dealt with the buff on`}">Groggy DMG</th><th title="Groggy phases it covered (at least 90%)">Full</th>${uid === 'caskets' ? '' : `<th title="Times it was used on ${foe || 'this hero'}. Outside: no caskets were up while that use lasted">Uses</th>`}${B.wins.map(w => `<th class="pbh" title="Round ${w.round}, CC break at ${secs1(w.from - f.t0)}">R${w.round}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>
-    <p class="muted">Each round: how much of the groggy phase the ${foe ? 'debuff' : 'buff'} covered${uid === 'caskets' ? ' (average of the four caskets)' : ''} and, under it, when the skill was used, counted from the CC break (−4.2s = 4.2 seconds before).</p>
+    ${foe ? `<p class="muted">${FO[uid].note}</p>` : ''}
+    ${rows.length ? `<div class="legend" style="margin-bottom:6px">${Object.values(PB_STATES).slice(0, 5).map(([l, c, t]) => `<span title="${esc(t.replace('{phase}', T.phase))}"><i style="background:${c}"></i>${l}</span>`).join('')}</div>
+    <div class="bwrap"><table class="pbt"><thead><tr><th>${foe ? 'Debuff' : 'Buff'}</th><th title="${foe ? `Share of the team's damage to ${FO[uid].the || foe} in the ${T.phasesText} that landed with the debuff on` : `Share of this hero's damage in the ${T.phasesText} that was dealt with the buff on`}">${T.short}</th><th title="How many ${T.phasesText} it covered (at least 90%)">Full</th>${FO[uid]?.temp ? '' : `<th title="Times it was used on ${foe || 'this hero'}. Outside: ${T.none} while that use lasted">Uses</th>`}${B.wins.map(w => `<th class="pbh" title="Round ${w.round}, ${T.mark.replace('the ', '')} at ${secs1(w.from - f.t0)}">R${w.round}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>
+    <p class="muted">Each round: how much of ${T.phase} the ${foe ? 'debuff' : 'buff'} covered${FO[uid]?.all ? ` (average of ${FO[uid].all})` : ''} and, under it, when the skill was used, counted from ${T.mark} (−4.2s = 4.2 seconds before).</p>
     <div class="bw" style="margin-top:12px">${lines}<div></div><div class="bx">${grid.map(t => `<span style="left:${pos(a + t)}%">${secs(a + t - f.t0)}</span>`).join('')}</div></div>
-    <p class="muted">Behind the bars: <span style="color:${PHASES[0].color}">first caskets</span> and <span style="color:${PHASES[1].color}">groggy caskets</span>. A white mark is the moment the skill was used, a red one a use with no caskets up while it lasted.${rounds > 1 ? sel ? '' : ' Pick a round above to zoom in.' : ''}</p>`
+    <p class="muted">Behind the bars: ${T.legend}. A white mark is the moment the skill was used, a red one a use with ${T.none} while it lasted.${rounds > 1 ? sel ? '' : ' Pick a round above to zoom in.' : ''}</p>`
     : `<p class="muted">No ${view.phShow ? '' : 'damage '}${foe ? 'debuffs' : 'buffs'} with a time limit on ${esc(foe || name(uid))} in this fight.</p>`}
     ${B.always.length ? `<p class="muted">Always on: ${B.always.filter(g => view.phShow || g.dmg).map(g => `${esc(g.name)} (${esc(name(g.who))})`).join(', ') || 'none'}.</p>` : ''}
     ${W.sampled || foe ? '' : '<p class="muted">This log is from a plugin before 0.1.26, so buffs are only seen when the hero hits: starts and ends can be off by a second or more.</p>'}</div>`;

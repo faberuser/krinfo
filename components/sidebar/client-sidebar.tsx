@@ -16,7 +16,7 @@ import {
 	useSidebar,
 } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { Home, Newspaper, UserRound, Amphora, ShieldHalf, Calculator, Users, Scale } from "lucide-react"
+import { Home, Newspaper, UserRound, Amphora, ShieldHalf, Calculator, Users, Scale, Shirt } from "lucide-react"
 // import { BarChart2 } from "lucide-react"
 import Link from "next/link"
 import { ModeToggle } from "@/components/theme-toggle"
@@ -32,6 +32,7 @@ export const items = [
 	{ title: "Home", url: "/", icon: Home },
 	{ title: "News", url: "/news", icon: Newspaper },
 	{ title: "Heroes", url: "/heroes", icon: UserRound },
+	{ title: "Costumes", url: "/costumes", icon: Shirt },
 	{ title: "Artifacts", url: "/artifacts", icon: Amphora },
 	{ title: "Bosses", url: "/bosses", icon: ShieldHalf },
 	{ title: "Softcap", url: "/softcap", icon: Calculator },
@@ -101,7 +102,8 @@ export default function ClientSidebar({ searchData, showBalance }: ClientSidebar
 						<SidebarMenu>
 							{(showBalance ? [...items, balanceItem] : items).map((item) => {
 								// These pages carry large data sets. Prefetch only after navigation intent.
-								const prefetchOnIntent = item.url === "/stats" || item.url === "/team-builder"
+								const prefetchOnIntent =
+									item.url === "/stats" || item.url === "/team-builder" || item.url === "/costumes"
 								const isActive =
 									item.url === "/"
 										? pathname === "/" // Home should only match exact "/"
