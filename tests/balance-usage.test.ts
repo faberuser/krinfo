@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, expect, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { gzipSync } from "node:zlib"
+import { POST } from "@/app/api/balance/usage/route"
 import { readUsage, type Usage, type UsageContent, type UsageHero } from "@/lib/balance/usage"
 import {
 	contentGroup,
@@ -129,4 +131,62 @@ test("scores read as damage, waves or levels", () => {
 	expect(formatScore("damage", 1_783_523_968_049)).toBe("1.78T")
 	expect(formatScore("waves", 33.5)).toBe("Wave 34")
 	expect(formatScore("level", 12)).toBe("Level 12")
+})
+
+describe("the game server's upload", () => {
+	const KEY = "k".repeat(32)
+	const site = { usageKey: KEY as string | null, botKey: "b".repeat(32), database: "" }
+	beforeEach(() => {
+		Object.assign(site, { usageKey: KEY, database: path.join(folder, "balance.sqlite3") })
+		// The meter's tests replace this module too, and Bun keeps that for later files.
+		mock.module("@/lib/balance/config", () => ({ balanceConfig: () => site }))
+	})
+	const send = (body: BodyInit, key = KEY) =>
+		POST(
+			new Request("https://krinfo.net/api/balance/usage", {
+				method: "POST",
+				body,
+				headers: { Authorization: `Bearer ${key}` },
+			}),
+		)
+	const pack = (value: unknown) => new Uint8Array(gzipSync(JSON.stringify(value)))
+
+	test("replaces the last export", async () => {
+		expect((await send(pack(usage))).status).toBe(204)
+		expect(readUsage()?.activePlayers).toBe(50)
+		expect((await send(pack({ ...usage, activePlayers: 61 }))).status).toBe(204)
+		expect(JSON.parse(fs.readFileSync(path.join(folder, "usage.json"), "utf-8")).activePlayers).toBe(61)
+		expect(fs.readdirSync(folder)).toEqual(["usage.json"])
+	})
+
+	test("needs its own key, and is off without one", async () => {
+		expect((await send(pack(usage), "x".repeat(32))).status).toBe(401)
+		expect((await send(pack(usage), "b".repeat(32))).status).toBe(401)
+		site.usageKey = null
+		expect((await send(pack(usage))).status).toBe(404)
+		expect(readUsage()).toBeNull()
+	})
+
+	test("keeps the last export when the new one isn't usable", async () => {
+		await send(pack(usage))
+		const [first] = usage.heroes
+		const bad: [BodyInit, string][] = [
+			["", "empty"],
+			["plain text", "gzip"],
+			[new Uint8Array(gzipSync("{")), "JSON"],
+			[pack(null), "object"],
+			[pack({ ...usage, version: 3 }), "version 3"],
+			[pack({ ...usage, heroes: [] }), "no heroes"],
+			[pack({ ...usage, contents: undefined }), "contents"],
+			[pack({ ...usage, heroes: [{ ...first, list: [{ p: 1 }] }] }), "unknown player"],
+			[pack({ ...usage, contents: [{ ...usage.contents[0], measure: "luck" }] }), "measure"],
+		]
+		for (const [body, reason] of bad) {
+			const answer = await send(body)
+			expect(answer.status).toBe(400)
+			expect(await answer.text()).toContain(reason)
+		}
+		expect(readUsage()?.activePlayers).toBe(50)
+		expect(fs.readdirSync(folder)).toEqual(["usage.json"])
+	})
 })

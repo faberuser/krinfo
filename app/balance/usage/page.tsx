@@ -158,7 +158,7 @@ export default async function UsagePage({ searchParams }: UsagePageProps) {
 			}
 		>
 			{!usage ? (
-				<Nothing text="No game data yet. The server's export goes in this site's data folder as usage.json." />
+				<Nothing text="No game data yet. The game server sends it once a day." />
 			) : (
 				<>
 					<UsageFilters
