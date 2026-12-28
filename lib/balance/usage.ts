@@ -108,8 +108,11 @@ export interface UsageInvestment {
 
 let cached: { file: string; changed: number; usage: Usage } | null = null
 
-/** The latest export, or null while there is none. It is in the board's data folder, so it is never public. */
-export function readUsage(file = path.join(path.dirname(balanceConfig()!.database), "usage.json")): Usage | null {
+/** In the board's data folder, so it is never public. */
+export const usageFile = () => path.join(path.dirname(balanceConfig()!.database), "usage.json")
+
+/** The latest export, or null while there is none. */
+export function readUsage(file = usageFile()): Usage | null {
 	const changed = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs
 	if (changed === undefined) return null
 	if (cached?.file === file && cached.changed === changed) return cached.usage

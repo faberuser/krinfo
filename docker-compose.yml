@@ -10,6 +10,7 @@ services:
             - BALANCE_DISCORD_CLIENT_SECRET=${BALANCE_DISCORD_CLIENT_SECRET:-}
             - BALANCE_OWNER_IDS=${BALANCE_OWNER_IDS:-}
             - BALANCE_BOT_KEY=${BALANCE_BOT_KEY:-}
+            - BALANCE_USAGE_KEY=${BALANCE_USAGE_KEY:-}
         volumes:
             # Balance board database and its daily backups.
             - balance-data:/usr/src/app/data

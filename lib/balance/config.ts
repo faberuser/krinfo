@@ -26,7 +26,7 @@ export function balanceConfig() {
 		.filter(Boolean)
 	if (noLogin) owners.push(TEST_USER.id)
 	if (!clientId || !clientSecret || !siteUrl || !owners.length) return null
-	const botKey = process.env.BALANCE_BOT_KEY?.trim() ?? ""
+	const secret = (value = "") => (value.trim().length >= 32 ? value.trim() : null)
 	return {
 		clientId,
 		clientSecret,
@@ -35,7 +35,9 @@ export function balanceConfig() {
 		redirectUri: `${siteUrl}/api/balance/callback`,
 		owners: new Set(owners),
 		/** Shared with the Discord bot, which can act for anyone on the team. Null when missing or too short. */
-		botKey: botKey.length >= 32 ? botKey : null,
+		botKey: secret(process.env.BALANCE_BOT_KEY),
+		/** Shared with the game server, which can only replace the usage data. Null when missing or too short. */
+		usageKey: secret(process.env.BALANCE_USAGE_KEY),
 		database:
 			process.env.BALANCE_DB_PATH ||
 			path.join(/* turbopackIgnore: true */ process.cwd(), "data", "balance.sqlite3"),

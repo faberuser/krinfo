@@ -265,8 +265,12 @@ at most 30 MB unpacked.
 
 The **Usage** tab shows how every hero is built and how much went into them, and which heroes players bring to each PvE content
 and to PvP. Content with a score comes first: World Boss, Guild Conquest, Divine Punishment, Karma Dungeon and Eclipse. It reads `usage.json` in the same folder as the database (`data`), which the
-game server's `server/scripts/stats/export_usage.py` writes. Replace the file to update the page; no restart is needed. It lists
+game server's `server/scripts/stats/export_usage.py` writes. It lists
 players by nickname, so that their heroes can be inspected in the game: keep the file private. It has no account IDs or logins.
+
+The game server can send it every day. Make a key with `openssl rand -hex 32`, set it as `BALANCE_USAGE_KEY` here, recreate the
+container, and follow `docs/usage-export.md` in the game server's repository. The key can only replace the usage data. An upload that
+isn't usable is refused, and the page keeps the last one. You can also replace the file by hand; no restart is needed.
 
 ### Discord posts
 

@@ -36,3 +36,10 @@ test("without the setting, nobody gets in unasked", () => {
 	expect(balanceNoLogin()).toBe(false)
 	expect(balanceConfig()).toBeNull()
 })
+
+test("keys that are missing or too short turn their connection off", () => {
+	given("development", "true")
+	expect(balanceConfig()).toMatchObject({ botKey: null, usageKey: null })
+	Object.assign(process.env, { BALANCE_BOT_KEY: "b".repeat(31), BALANCE_USAGE_KEY: ` ${"u".repeat(32)}\n` })
+	expect(balanceConfig()).toMatchObject({ botKey: null, usageKey: "u".repeat(32) })
+})
