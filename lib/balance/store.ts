@@ -628,6 +628,13 @@ export class BalanceStore {
 				"SELECT target, environment, number FROM deployments ORDER BY id",
 			).map((row) => [`${row.target}\n${row.environment}`, row.number]),
 		)
+		// A mark that was undone and set again counts from the last time.
+		const marked = new Map(
+			this.all<{ target: string; number: number; environment: string; at: number }>(
+				`SELECT target, number, detail AS environment, MAX(created_at) AS at FROM events
+				WHERE kind = 'deployed' AND detail IN ('staging', 'live') GROUP BY target, number, detail`,
+			).map((row) => [`${row.target}\n${row.number}\n${row.environment}`, row.at]),
+		)
 		return this.all<{ key: string; kind: TargetKind; name: string }>("SELECT * FROM targets ORDER BY name").map(
 			(target) => {
 				const revision = revisions.get(target.key)!
@@ -651,6 +658,7 @@ export class BalanceStore {
 					authorName: users.get(revision.author_id)!.name,
 					createdAt: revision.created_at,
 					environments,
+					releasedAt: marked.get(`${target.key}\n${revision.number}\n${server}`) ?? null,
 					overriddenBy: revision.overridden_by && users.get(revision.overridden_by)!.name,
 					released: Boolean(revision.released),
 					releaseOverriddenBy:

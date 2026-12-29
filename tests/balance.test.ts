@@ -9,8 +9,9 @@ import { lineDiff, type BotMessage } from "@/lib/balance/notices"
 import { parseProposals, targetKey, type KnownNames } from "@/lib/balance/parse"
 import { diffRevisions } from "@/lib/balance/revision-diff"
 import { returnPath, withReturn } from "@/lib/balance/return-path"
-import { nextStep, searchTargets } from "@/lib/balance/status"
+import { byReleaseDay, nextStep, searchTargets } from "@/lib/balance/status"
 import { BalanceStore } from "@/lib/balance/store"
+import { dayIn, exactTime } from "@/lib/balance/time"
 
 const known: KnownNames = {
 	hero: ["Theo", "Jane", "Isolet", "Apocalypsion"],
@@ -62,6 +63,14 @@ describe("parseProposals", () => {
 		expect(targetKey("hero", "Dark Lord Kasel")).toBe("dark-lord-kasel")
 		expect(targetKey("boss", "Apocalypsion")).toBe("boss-apocalypsion")
 	})
+})
+
+test("times are shown in the viewer's time zone", () => {
+	const at = Date.parse("2026-03-01T15:05:00Z")
+	expect(exactTime(at, "UTC")).toBe("2026-03-01 15:05 UTC")
+	expect(exactTime(at, "Asia/Seoul")).toBe("2026-03-02 00:05 GMT+9")
+	expect(dayIn(at, "Asia/Seoul")).toBe("2026-03-02")
+	expect(dayIn(at, "America/New_York")).toBe("2026-03-01")
 })
 
 describe("diffRevisions", () => {
@@ -399,6 +408,44 @@ describe("BalanceStore", () => {
 		// A new revision starts over.
 		store.revise("4", r(1)[0], "S2: 35%", "")
 		expect(store.target("theo")).toMatchObject({ stage: "review", released: false })
+	})
+
+	test("staging and live are grouped by the day of the mark", () => {
+		const now = Date.now
+		const on = (time: string, work: () => void) => {
+			Date.now = () => Date.parse(time)
+			try {
+				work()
+			} finally {
+				Date.now = now
+			}
+		}
+		const jane = [{ key: "jane", number: 1 }]
+		const days = (timeZone = "UTC") =>
+			byReleaseDay(
+				store.targets().map((target) => ({ target })),
+				timeZone,
+			).map(({ title, items }) => [title, items.map(({ target }) => target.name)])
+		store.propose("4", [theo(), { ...theo(), name: "Jane" }])
+		for (const refs of [r(1), jane]) {
+			store.override("1", refs)
+			store.deploy("1", refs, "test")
+			store.override("1", refs)
+		}
+		expect(store.target("theo")).toMatchObject({ stage: "ready", releasedAt: null })
+		on("2026-03-01T23:59:00Z", () => store.deploy("1", r(1), "staging"))
+		on("2026-03-02T00:01:00Z", () => store.deploy("1", jane, "staging"))
+		expect(days()).toEqual([
+			["March 2, 2026", ["Jane"]],
+			["March 1, 2026", ["Theo"]],
+		])
+		// Both were on the same day in Seoul.
+		expect(days("Asia/Seoul")).toEqual([["March 2, 2026", ["Jane", "Theo"]]])
+		// Going live has its own date, and undoing it brings the staging date back.
+		on("2026-03-05T12:00:00Z", () => store.deploy("1", r(1), "live"))
+		expect(days()[0]).toEqual(["March 5, 2026", ["Theo"]])
+		store.undeploy("1", r(1)[0], "live")
+		expect(days()[1]).toEqual(["March 1, 2026", ["Theo"]])
 	})
 
 	test("an owner can override the release approval too", () => {

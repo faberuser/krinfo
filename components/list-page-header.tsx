@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from "react"
-import { ChevronDown, ChevronUp, Search, X } from "lucide-react"
+import { ChevronDown, ChevronUp, Loader2, Search, X } from "lucide-react"
 import { Text } from "@/components/i18n/language-provider"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -80,21 +80,32 @@ interface ListPageSearchProps {
 	onValueChange: (value: string) => void
 	placeholder: string
 	"aria-label"?: string
+	maxLength?: number
+	/** Results are on their way, for lists that are searched on the server. */
+	busy?: boolean
 }
 
-export function ListPageSearch({ value, onValueChange, placeholder, "aria-label": ariaLabel }: ListPageSearchProps) {
+export function ListPageSearch({
+	value,
+	onValueChange,
+	placeholder,
+	"aria-label": ariaLabel,
+	maxLength,
+	busy,
+}: ListPageSearchProps) {
 	const inputRef = useRef<HTMLInputElement>(null)
 
 	return (
-		<div className="relative min-w-0 flex-1 sm:w-full sm:max-w-sm sm:flex-none">
+		<div className="relative min-w-0 flex-1 sm:w-full sm:max-w-sm sm:flex-none" aria-busy={busy}>
 			<span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-				<Search className="h-4 w-4" />
+				{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
 			</span>
 			<Input
 				ref={inputRef}
 				type="text"
 				placeholder={placeholder}
 				aria-label={ariaLabel}
+				maxLength={maxLength}
 				value={value}
 				onChange={(event) => onValueChange(event.target.value)}
 				className="w-full pl-10 pr-10"

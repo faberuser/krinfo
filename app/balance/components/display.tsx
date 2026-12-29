@@ -1,6 +1,7 @@
 import { Check } from "lucide-react"
 import Image from "next/image"
 import LetterIcon from "@/app/balance/components/letter-icon"
+import ViewerTime from "@/app/balance/components/viewer-time"
 import { Badge } from "@/components/ui/badge"
 import { portrait } from "@/lib/balance/names"
 import type { TargetKind } from "@/lib/balance/parse"
@@ -48,29 +49,9 @@ export function Portrait({ kind, name, size = 40 }: { kind: TargetKind; name: st
 	)
 }
 
-/** How long ago, with the exact time on hover. */
+/** How long ago, with the exact time on hover. For pages: client components use ViewerTime. */
 export function Time({ at }: { at: number }) {
-	const iso = new Date(at).toISOString()
-	const exact = `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`
-	const minutes = Math.floor((new Date().getTime() - at) / 60_000)
-	const hours = Math.floor(minutes / 60)
-	const days = Math.floor(hours / 24)
-	const unit = (count: number, name: string) => `${count} ${name}${count === 1 ? "" : "s"} ago`
-	const text =
-		minutes < 1
-			? "just now"
-			: hours < 1
-				? unit(minutes, "minute")
-				: days < 1
-					? unit(hours, "hour")
-					: days < 14
-						? unit(days, "day")
-						: iso.slice(0, 10)
-	return (
-		<time dateTime={iso} title={exact}>
-			{text}
-		</time>
-	)
+	return <ViewerTime at={at} now={new Date().getTime()} />
 }
 
 /** The way from review to live, with the finished steps ticked. */

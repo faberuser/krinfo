@@ -2,9 +2,9 @@ import { Plus } from "lucide-react"
 import Link from "next/link"
 import { Time } from "@/app/balance/components/display"
 import Nothing from "@/app/balance/components/nothing"
-import SearchForm from "@/app/balance/components/search-form"
 import Shell from "@/app/balance/components/shell"
 import FileList from "@/app/balance/tools/components/file-list"
+import ToolSearch from "@/app/balance/tools/components/tool-search"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { balanceStore, requireMember } from "@/lib/balance/session"
@@ -25,7 +25,7 @@ export default async function ToolsPage({ searchParams }: { searchParams: Promis
 			description="Files for testing, such as scripts, builds and spreadsheets."
 		>
 			<div className="flex flex-wrap items-center gap-2">
-				{tools.length > 0 && <SearchForm q={q} placeholder="Search titles, descriptions and file names" />}
+				{tools.length > 0 && <ToolSearch q={q} />}
 				{canEdit(user) && (
 					<Button asChild size="sm" className="ml-auto">
 						<Link href="/balance/tools/new">

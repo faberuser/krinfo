@@ -6,6 +6,7 @@ import Link from "next/link"
 import ActionForm from "@/app/balance/components/action-form"
 import CopyButton from "@/app/balance/components/copy-button"
 import Notice from "@/app/balance/components/notice"
+import ViewerTime from "@/app/balance/components/viewer-time"
 import FightFilters from "@/app/balance/meter/components/fight-filters"
 import { meterPath } from "@/app/balance/meter/components/meter-path"
 import ShareLogs from "@/app/balance/meter/components/share-logs"
@@ -52,28 +53,6 @@ interface Props {
 	viewerSrc: string
 	/** When the page was made, for "5 minutes ago". */
 	now: number
-}
-
-/** Like the board's Time, which can't be used here: its module reads files on the server. */
-function Time({ at, now }: { at: number; now: number }) {
-	const iso = new Date(at).toISOString()
-	const minutes = Math.floor((now - at) / 60_000)
-	const hours = Math.floor(minutes / 60)
-	const days = Math.floor(hours / 24)
-	const unit = (count: number, name: string) => `${count} ${name}${count === 1 ? "" : "s"} ago`
-	const text =
-		minutes < 1
-			? "just now"
-			: hours < 1
-				? unit(minutes, "minute")
-				: days < 1
-					? unit(hours, "hour")
-					: unit(days, "day")
-	return (
-		<time dateTime={iso} title={`${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`} suppressHydrationWarning>
-			{text}
-		</time>
-	)
 }
 
 const duration = (ms: number) => {
@@ -171,7 +150,7 @@ export default function MeterBoard({
 												<td className="px-3 py-2 whitespace-nowrap">
 													{log.uploaderName}{" "}
 													<span className="text-muted-foreground text-xs">
-														<Time at={log.uploadedAt} now={now} />
+														<ViewerTime at={log.uploadedAt} now={now} />
 													</span>
 												</td>
 												<td className="px-3 py-2">
@@ -320,12 +299,12 @@ function Connect({ meter, siteUrl, now }: { meter: MyMeter; siteUrl: string; now
 						{keys.map((key) => (
 							<li key={key.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
 								<span>
-									Meter connected <Time at={key.createdAt} now={now} />
+									Meter connected <ViewerTime at={key.createdAt} now={now} />
 								</span>
 								<span className="text-muted-foreground">
 									{key.lastUsedAt ? (
 										<>
-											· last upload <Time at={key.lastUsedAt} now={now} />
+											· last upload <ViewerTime at={key.lastUsedAt} now={now} />
 										</>
 									) : (
 										"· nothing uploaded yet"

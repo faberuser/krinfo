@@ -1,28 +1,22 @@
 "use client"
 
-import { Loader2, Search } from "lucide-react"
 import { useEffect, useEffectEvent, useState, useTransition } from "react"
 import { SEARCH_CHARS, cleanSearch } from "@/app/balance/meter/components/meter-path"
-import { Input } from "@/components/ui/input"
+import { ListPageSearch } from "@/components/list-page-header"
 
 const TYPING_MS = 300
 
-interface FightSearchProps {
+interface LiveSearchProps {
 	/** The search now shown. */
 	query: string
-	/** Goes to the fights that match. */
+	/** Goes to the results that match. */
 	onSearch: (query: string) => void
-	label?: string
-	placeholder?: string
+	label: string
+	placeholder: string
 }
 
-/** Searches on the server, shortly after the typing stops. */
-export default function FightSearch({
-	query,
-	onSearch,
-	label = "Search fights",
-	placeholder = "Search bosses, heroes, dates, uploaders",
-}: FightSearchProps) {
+/** The search box of the hero and boss lists, but searching on the server, shortly after the typing stops. */
+export default function LiveSearch({ query, onSearch, label, placeholder }: LiveSearchProps) {
 	const [searching, startSearch] = useTransition()
 	const [text, setText] = useState(query)
 	/** The search last asked for. */
@@ -52,20 +46,13 @@ export default function FightSearch({
 	}, [text, asked])
 
 	return (
-		<label className="flex max-w-sm items-center gap-2 rounded-md border px-2" aria-busy={searching}>
-			{searching ? (
-				<Loader2 className="text-muted-foreground size-4 animate-spin" />
-			) : (
-				<Search className="text-muted-foreground size-4" />
-			)}
-			<Input
-				value={text}
-				onChange={(event) => setText(event.target.value)}
-				maxLength={SEARCH_CHARS}
-				placeholder={placeholder}
-				aria-label={label}
-				className="border-0 shadow-none focus-visible:ring-0"
-			/>
-		</label>
+		<ListPageSearch
+			value={text}
+			onValueChange={setText}
+			maxLength={SEARCH_CHARS}
+			placeholder={placeholder}
+			aria-label={label}
+			busy={searching}
+		/>
 	)
 }

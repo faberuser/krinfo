@@ -106,6 +106,8 @@ export interface TargetView {
 	authorName: string
 	createdAt: number
 	environments: Record<Environment, number | null>
+	/** When it was marked on staging or live, whichever it is on now. Null in any other stage. */
+	releasedAt: number | null
 	votes: Vote[]
 	/** The owner who approved this revision without the usual approvals. */
 	overriddenBy: string | null
