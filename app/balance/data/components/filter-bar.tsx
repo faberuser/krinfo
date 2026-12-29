@@ -1,11 +1,11 @@
 "use client"
 
-import { LayoutGrid, List, Search } from "lucide-react"
+import { LayoutGrid, List } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useTransition, type FormEvent } from "react"
+import { useOptimistic, useTransition } from "react"
+import LiveSearch from "@/app/balance/components/live-search"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SORTS, dataPath, type DataFilters } from "@/lib/balance/data"
 import { cn } from "@/lib/utils"
@@ -28,12 +28,20 @@ const ANY = "any:"
 export default function FilterBar({ filters, tags, subjects, authors }: FilterBarProps) {
 	const router = useRouter()
 	const [pending, startTransition] = useTransition()
-	const apply = (change: Partial<DataFilters>) =>
-		startTransition(() => router.push(dataPath(filters, change), { scroll: false }))
+	/** What was asked for last, so that a quick second change adds to the first. */
+	const [wanted, setWanted] = useOptimistic(filters)
 
-	function search(event: FormEvent<HTMLFormElement>) {
-		event.preventDefault()
-		apply({ q: String(new FormData(event.currentTarget).get("q") ?? "").trim() })
+	function apply(change: Partial<DataFilters>) {
+		startTransition(() => {
+			setWanted({ ...wanted, ...change })
+			router.push(dataPath(wanted, change), { scroll: false })
+		})
+	}
+
+	/** Called in the search box's own transition. */
+	function search(q: string) {
+		setWanted({ ...wanted, q })
+		router.replace(dataPath(wanted, { q }), { scroll: false })
 	}
 
 	const choice = (label: string, value: string | null, options: FilterOption[], name: keyof DataFilters) =>
@@ -56,29 +64,19 @@ export default function FilterBar({ filters, tags, subjects, authors }: FilterBa
 	const active = filters.q || filters.tag || filters.subject || filters.author || filters.images
 	return (
 		<div className={cn("space-y-2", pending && "opacity-70")} aria-busy={pending}>
-			<form onSubmit={search} role="search" className="flex gap-2">
-				<Input
-					// Start over when the search was cleared elsewhere.
-					key={filters.q}
-					name="q"
-					type="search"
-					defaultValue={filters.q}
-					maxLength={200}
-					placeholder="Search titles, text, tags and names"
-					aria-label="Search"
-				/>
-				<Button variant="outline">
-					<Search />
-					Search
-				</Button>
-			</form>
+			<LiveSearch
+				query={filters.q}
+				onSearch={search}
+				label="Search entries"
+				placeholder="Search titles, text, tags and names"
+			/>
 			<div className="flex flex-wrap items-center gap-2">
-				{choice("About anything", filters.subject, subjects, "subject")}
-				{choice("Any tag", filters.tag, tags, "tag")}
-				{choice("Any author", filters.author, authors, "author")}
+				{choice("About anything", wanted.subject, subjects, "subject")}
+				{choice("Any tag", wanted.tag, tags, "tag")}
+				{choice("Any author", wanted.author, authors, "author")}
 				{choice(
 					"With or without images",
-					filters.images,
+					wanted.images,
 					[
 						{ value: "yes", label: "With images" },
 						{ value: "no", label: "Without images" },
@@ -93,7 +91,7 @@ export default function FilterBar({ filters, tags, subjects, authors }: FilterBa
 					</Button>
 				)}
 				<div className="flex items-center gap-1 sm:ml-auto">
-					<Select value={filters.sort} onValueChange={(sort) => apply({ sort: sort as DataFilters["sort"] })}>
+					<Select value={wanted.sort} onValueChange={(sort) => apply({ sort: sort as DataFilters["sort"] })}>
 						<SelectTrigger size="sm" aria-label="Sort by">
 							<SelectValue />
 						</SelectTrigger>

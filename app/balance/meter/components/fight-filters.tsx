@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation"
 import { useOptimistic, useTransition } from "react"
-import FightSearch from "@/app/balance/meter/components/fight-search"
+import LiveSearch from "@/app/balance/components/live-search"
 import { meterPath } from "@/app/balance/meter/components/meter-path"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -76,7 +76,12 @@ export default function FightFilters({ filters, choices }: { filters: MeterFilte
 	const active = meterPath({ ...wanted, sort: NO_FILTERS.sort }) !== meterPath(NO_FILTERS)
 	return (
 		<div className="space-y-2" aria-busy={pending}>
-			<FightSearch query={filters.query} onSearch={search} />
+			<LiveSearch
+				query={filters.query}
+				onSearch={search}
+				label="Search fights"
+				placeholder="Search bosses, heroes, dates, uploaders"
+			/>
 			<div className={cn("flex flex-wrap items-center gap-2", pending && "opacity-70")}>
 				{choice("Any mode", "mode", fromLabels(METER_MODES))}
 				{choice("Any boss", "boss", fromNames(choices.bosses))}

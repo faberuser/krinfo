@@ -1,12 +1,13 @@
 import { ArrowRight, ChevronRight } from "lucide-react"
 import Link from "next/link"
+import { boardPath } from "@/app/balance/components/board-path"
+import BoardSearch from "@/app/balance/components/board-search"
 import ChangeText from "@/app/balance/components/change-text"
 import { TargetControls } from "@/app/balance/components/controls"
 import { Portrait, STAGE_DOTS, Servers, StageBadge } from "@/app/balance/components/display"
 import HowItWorks from "@/app/balance/components/how-it-works"
 import Nothing from "@/app/balance/components/nothing"
 import PickList from "@/app/balance/components/pick-list"
-import SearchForm from "@/app/balance/components/search-form"
 import Shell from "@/app/balance/components/shell"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -142,12 +143,6 @@ function TargetCard({ target, required, user }: { target: TargetView; required: 
 	)
 }
 
-/** The address of the board with these filters. */
-function boardPath(show: string | null, kind: string | null, q: string): string {
-	const query = new URLSearchParams({ ...(show && { show }), ...(kind && { kind }), ...(q && { q }) }).toString()
-	return query ? `/balance?${query}` : "/balance"
-}
-
 interface BoardPageProps {
 	searchParams: Promise<{ show?: string | string[]; kind?: string | string[]; q?: string | string[] }>
 }
@@ -252,18 +247,7 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 				</CardContent>
 			</Card>
 
-			<div className="flex flex-wrap items-center gap-2">
-				<SearchForm
-					q={q}
-					placeholder="Search heroes, bosses, artifacts or text"
-					keep={{ show: filter, kind }}
-				/>
-				{q && (
-					<Button asChild variant="ghost">
-						<Link href={boardPath(filter, kind, "")}>Clear search</Link>
-					</Button>
-				)}
-			</div>
+			<BoardSearch q={q} show={filter} kind={kind} />
 
 			<nav aria-label="Filter the board" className="space-y-3">
 				<ul className="flex flex-wrap gap-1">
@@ -343,6 +327,7 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 								user={user}
 								label={group.label}
 								cards={full}
+								byDay={RELEASE_STAGES.some((stage) => stage === group.id)}
 								items={group.items.map((target) => ({
 									target,
 									content: full ? (

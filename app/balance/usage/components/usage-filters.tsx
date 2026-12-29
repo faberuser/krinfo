@@ -3,7 +3,7 @@
 import { ArrowDownUp, ArrowDownWideNarrow, ArrowUpNarrowWide, Swords, UsersRound } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useOptimistic, useTransition } from "react"
-import FightSearch from "@/app/balance/meter/components/fight-search"
+import LiveSearch from "@/app/balance/components/live-search"
 import { SearchableFilter } from "@/components/searchable-filter"
 import { Button } from "@/components/ui/button"
 import { ALL_HEROES, HERO_CLASSES, usagePath, type UsageView } from "@/lib/balance/usage-view"
@@ -98,7 +98,7 @@ export default function UsageFilters({ view, contents, sorts, shown, total }: Us
 			</div>
 			<div className="flex flex-wrap items-center gap-2">
 				<div className="w-full sm:w-96">
-					<FightSearch query={view.q} onSearch={search} label="Search heroes" placeholder="Search heroes" />
+					<LiveSearch query={view.q} onSearch={search} label="Search heroes" placeholder="Search heroes" />
 				</div>
 				<span className="text-sm text-muted-foreground tabular-nums" role="status">
 					{shown === total ? `${total} heroes` : `${shown} of ${total} heroes`}

@@ -9,10 +9,18 @@ import {
 	WorksButton,
 } from "@/app/balance/components/controls"
 import CopyButton from "@/app/balance/components/copy-button"
+import { useTimeZone } from "@/app/balance/components/use-time-zone"
 import { Card } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
-import { KIND_SUFFIX, implementationText, needsRelease, needsReview, needsTesting } from "@/lib/balance/status"
+import {
+	KIND_SUFFIX,
+	byReleaseDay,
+	implementationText,
+	needsRelease,
+	needsReview,
+	needsTesting,
+} from "@/lib/balance/status"
 import { NEXT_ENVIRONMENT, type BalanceUser, type TargetView } from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
 
@@ -28,14 +36,18 @@ interface PickListProps {
 	items: PickItem[]
 	/** A separate card for each change, instead of one list with lines. */
 	cards?: boolean
+	/** Under a heading for each day the changes were marked on staging or live. */
+	byDay?: boolean
 }
 
 // A new revision has to be picked again, since it may say something else.
 const id = (target: TargetView) => `${target.key}:${target.number}`
 
 /** A list of changes where some can be picked, so each can move on without waiting for the others. */
-export default function PickList({ user, label, items, cards }: PickListProps) {
+export default function PickList({ user, label, items, cards, byDay }: PickListProps) {
 	const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+	const timeZone = useTimeZone()
+	const sections = byDay ? byReleaseDay(items, timeZone) : [{ title: undefined, items }]
 	const owner = user.role === "owner"
 	const pickable = items
 		.map(({ target }) => target)
@@ -120,27 +132,39 @@ export default function PickList({ user, label, items, cards }: PickListProps) {
 					)}
 				</Card>
 			)}
-			{cards ? (
-				<ul className="space-y-4">
-					{items.map((item) => (
-						<li key={item.target.key}>
-							<Card className={cn("gap-0 overflow-hidden py-0", highlight(item.target))}>
-								{row(item)}
-							</Card>
-						</li>
-					))}
-				</ul>
-			) : (
-				<Card className="gap-0 overflow-hidden py-0 shadow-none">
-					<ul className="divide-y">
-						{items.map((item) => (
-							<li key={item.target.key} className={cn("hover:bg-accent/50", highlight(item.target))}>
-								{row(item)}
-							</li>
-						))}
-					</ul>
-				</Card>
-			)}
+			{sections.map(({ title, items }, index) => (
+				<div key={title ?? index} className="space-y-2">
+					{title && (
+						<h3 className="pt-2 text-sm font-medium">
+							{title} <span className="font-normal text-muted-foreground">{items.length}</span>
+						</h3>
+					)}
+					{cards ? (
+						<ul className="space-y-4">
+							{items.map((item) => (
+								<li key={item.target.key}>
+									<Card className={cn("gap-0 overflow-hidden py-0", highlight(item.target))}>
+										{row(item)}
+									</Card>
+								</li>
+							))}
+						</ul>
+					) : (
+						<Card className="gap-0 overflow-hidden py-0 shadow-none">
+							<ul className="divide-y">
+								{items.map((item) => (
+									<li
+										key={item.target.key}
+										className={cn("hover:bg-accent/50", highlight(item.target))}
+									>
+										{row(item)}
+									</li>
+								))}
+							</ul>
+						</Card>
+					)}
+				</div>
+			))}
 		</div>
 	)
 }

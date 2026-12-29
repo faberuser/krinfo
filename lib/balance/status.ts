@@ -1,4 +1,5 @@
 import type { TargetKind } from "@/lib/balance/parse"
+import { dayIn } from "@/lib/balance/time"
 import type { BalanceUser, TargetView, Verdict } from "@/lib/balance/types"
 
 export const KIND_SUFFIX: Record<TargetKind, string> = {
@@ -32,6 +33,21 @@ export function searchTargets(targets: TargetView[], q: string): TargetView[] {
 			has([target.name, target.kind, target.body, target.note, target.authorName].join("\n")),
 	)
 	return [...named, ...others]
+}
+
+/** Changes on staging or live by the day they were marked there, in this time zone, newest day first. */
+export function byReleaseDay<Item extends { target: TargetView }>(
+	items: Item[],
+	timeZone: string,
+): { title: string; items: Item[] }[] {
+	const readable = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone })
+	const day = ({ target }: Item) => (target.releasedAt === null ? "" : dayIn(target.releasedAt, timeZone))
+	return [...Map.groupBy(items, day)]
+		.sort(([a], [b]) => (a < b ? 1 : -1))
+		.map(([date, group]) => ({
+			title: date ? readable.format(group[0].target.releasedAt!) : "Date unknown",
+			items: group,
+		}))
 }
 
 /** Votes to show. Once a revision is approved, its approvers stay listed even if they leave the role. */
