@@ -22,6 +22,7 @@ import {
 	type RevisionStatus,
 	type RevisionView,
 	type Role,
+	type Stage,
 	type TargetView,
 	type Verdict,
 } from "@/lib/balance/types"
@@ -628,12 +629,21 @@ export class BalanceStore {
 				"SELECT target, environment, number FROM deployments ORDER BY id",
 			).map((row) => [`${row.target}\n${row.environment}`, row.number]),
 		)
-		// A mark that was undone and set again counts from the last time.
-		const marked = new Map(
-			this.all<{ target: string; number: number; environment: string; at: number }>(
-				`SELECT target, number, detail AS environment, MAX(created_at) AS at FROM events
-				WHERE kind = 'deployed' AND detail IN ('staging', 'live') GROUP BY target, number, detail`,
-			).map((row) => [`${row.target}\n${row.number}\n${row.environment}`, row.at]),
+		// A step that was undone and taken again counts from the last time.
+		const reached = new Map(
+			this.all<{ target: string; number: number; stage: Stage; at: number }>(
+				`SELECT target, number, CASE kind
+					WHEN 'proposed' THEN 'review'
+					WHEN 'approved' THEN 'approved'
+					WHEN 'override' THEN 'approved'
+					WHEN 'auto-deployed' THEN 'test'
+					WHEN 'deployed' THEN detail
+					WHEN 'released' THEN 'ready'
+					WHEN 'release-override' THEN 'ready'
+					WHEN 'closed' THEN 'closed'
+				END AS stage, MAX(created_at) AS at FROM events
+				WHERE stage IS NOT NULL GROUP BY target, number, stage`,
+			).map((row) => [`${row.target}\n${row.number}\n${row.stage}`, row.at]),
 		)
 		return this.all<{ key: string; kind: TargetKind; name: string }>("SELECT * FROM targets ORDER BY name").map(
 			(target) => {
@@ -645,20 +655,21 @@ export class BalanceStore {
 					]),
 				) as Record<Environment, number | null>
 				const server = ENVIRONMENTS.findLast((environment) => environments[environment] === revision.number)
+				const stage: Stage = server === "test" && revision.released ? "ready" : (server ?? revision.status)
 				return {
 					key: target.key,
 					kind: target.kind,
 					name: target.name,
 					number: revision.number,
 					status: revision.status,
-					stage: server === "test" && revision.released ? "ready" : (server ?? revision.status),
+					stage,
 					body: revision.body,
 					note: revision.note,
 					authorId: revision.author_id,
 					authorName: users.get(revision.author_id)!.name,
 					createdAt: revision.created_at,
 					environments,
-					releasedAt: marked.get(`${target.key}\n${revision.number}\n${server}`) ?? null,
+					stageAt: reached.get(`${target.key}\n${revision.number}\n${stage}`) ?? null,
 					overriddenBy: revision.overridden_by && users.get(revision.overridden_by)!.name,
 					released: Boolean(revision.released),
 					releaseOverriddenBy:

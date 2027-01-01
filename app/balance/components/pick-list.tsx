@@ -15,7 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import {
 	KIND_SUFFIX,
-	byReleaseDay,
+	byStageDay,
 	implementationText,
 	needsRelease,
 	needsReview,
@@ -36,18 +36,19 @@ interface PickListProps {
 	items: PickItem[]
 	/** A separate card for each change, instead of one list with lines. */
 	cards?: boolean
-	/** Under a heading for each day the changes were marked on staging or live. */
-	byDay?: boolean
 }
 
 // A new revision has to be picked again, since it may say something else.
 const id = (target: TargetView) => `${target.key}:${target.number}`
 
-/** A list of changes where some can be picked, so each can move on without waiting for the others. */
-export default function PickList({ user, label, items, cards, byDay }: PickListProps) {
+/**
+ * A list of changes, under a heading for each day they reached their stage. Some can be picked, so each
+ * can move on without waiting for the others.
+ */
+export default function PickList({ user, label, items, cards }: PickListProps) {
 	const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
 	const timeZone = useTimeZone()
-	const sections = byDay ? byReleaseDay(items, timeZone) : [{ title: undefined, items }]
+	const sections = byStageDay(items, timeZone)
 	const owner = user.role === "owner"
 	const pickable = items
 		.map(({ target }) => target)
@@ -132,13 +133,11 @@ export default function PickList({ user, label, items, cards, byDay }: PickListP
 					)}
 				</Card>
 			)}
-			{sections.map(({ title, items }, index) => (
-				<div key={title ?? index} className="space-y-2">
-					{title && (
-						<h3 className="pt-2 text-sm font-medium">
-							{title} <span className="font-normal text-muted-foreground">{items.length}</span>
-						</h3>
-					)}
+			{sections.map(({ title, items }) => (
+				<div key={title} className="space-y-2">
+					<h3 className="pt-2 text-sm font-medium">
+						{title} <span className="font-normal text-muted-foreground">{items.length}</span>
+					</h3>
 					{cards ? (
 						<ul className="space-y-4">
 							{items.map((item) => (

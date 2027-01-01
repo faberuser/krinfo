@@ -9,7 +9,7 @@ import { lineDiff, type BotMessage } from "@/lib/balance/notices"
 import { parseProposals, targetKey, type KnownNames } from "@/lib/balance/parse"
 import { diffRevisions } from "@/lib/balance/revision-diff"
 import { returnPath, withReturn } from "@/lib/balance/return-path"
-import { byReleaseDay, nextStep, searchTargets } from "@/lib/balance/status"
+import { byStageDay, nextStep, searchTargets } from "@/lib/balance/status"
 import { BalanceStore } from "@/lib/balance/store"
 import { dayIn, exactTime } from "@/lib/balance/time"
 
@@ -422,7 +422,7 @@ describe("BalanceStore", () => {
 		}
 		const jane = [{ key: "jane", number: 1 }]
 		const days = (timeZone = "UTC") =>
-			byReleaseDay(
+			byStageDay(
 				store.targets().map((target) => ({ target })),
 				timeZone,
 			).map(({ title, items }) => [title, items.map(({ target }) => target.name)])
@@ -432,7 +432,6 @@ describe("BalanceStore", () => {
 			store.deploy("1", refs, "test")
 			store.override("1", refs)
 		}
-		expect(store.target("theo")).toMatchObject({ stage: "ready", releasedAt: null })
 		on("2026-03-01T23:59:00Z", () => store.deploy("1", r(1), "staging"))
 		on("2026-03-02T00:01:00Z", () => store.deploy("1", jane, "staging"))
 		expect(days()).toEqual([
@@ -446,6 +445,37 @@ describe("BalanceStore", () => {
 		expect(days()[0]).toEqual(["March 5, 2026", ["Theo"]])
 		store.undeploy("1", r(1)[0], "live")
 		expect(days()[1]).toEqual(["March 1, 2026", ["Theo"]])
+	})
+
+	test("every stage knows when a change reached it", () => {
+		const now = Date.now
+		let day = 0
+		/** Each step is on the next day of the month. */
+		const step = (work: () => void) => {
+			day++
+			Date.now = () => Date.UTC(2026, 2, day)
+			try {
+				work()
+			} finally {
+				Date.now = now
+			}
+			const { stage, stageAt } = store.target("theo")!
+			return [stage, stageAt && new Date(stageAt).getUTCDate()]
+		}
+		store.setRequiredApprovals("1", 1)
+		expect(step(() => store.propose("4", [theo()]))).toEqual(["review", 1])
+		expect(step(() => store.vote("2", r(1), "approve"))).toEqual(["approved", 2])
+		// Sent back, it has been in review since it was proposed.
+		expect(step(() => store.vote("2", r(1), "changes", "Too strong"))).toEqual(["review", 1])
+		expect(step(() => store.override("1", r(1)))).toEqual(["approved", 4])
+		expect(step(() => store.deploy("1", r(1), "test"))).toEqual(["test", 5])
+		expect(step(() => store.comment("4", "theo", "Nice"))).toEqual(["test", 5])
+		expect(step(() => store.vote("2", r(1), "release"))).toEqual(["ready", 7])
+		expect(step(() => store.vote("4", r(1), "fail", "Crash"))).toEqual(["test", 5])
+		expect(step(() => store.override("1", r(1)))).toEqual(["ready", 9])
+		expect(step(() => store.deploy("1", r(1), "staging"))).toEqual(["staging", 10])
+		expect(step(() => store.revise("4", r(1)[0], "S2: 35%", ""))).toEqual(["review", 11])
+		expect(step(() => store.closeRevision("4", r(2)[0]))).toEqual(["closed", 12])
 	})
 
 	test("an owner can override the release approval too", () => {
