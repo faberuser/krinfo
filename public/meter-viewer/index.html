@@ -1107,17 +1107,81 @@ function drawTotalTable(f) {
     <p class="muted">A gauge, not a verdict: adding damage and keeping heroes alive can't be measured in the same unit, so the weight is up to you. In a fight where nobody is in danger, turn it to damage.</p>`;
 }
 // Hero page, under what it added to the damage.
+// What it gave is measured (raw.guards/helps, as on Defensive buffs); what that saved comes from sumDefense.
+// Stats of a damage type that nothing hit the team with are left out: M.DEF did nothing against a physical boss.
+function defGiven(f, u) {
+  const types = new Set(); for (const h of f.hits) { const t = f.top(h.tgt), b = f.top(h.src); if (t && b && t.team === f.myTeam && b.team !== f.myTeam) types.add(h.flags & 1 ? 'P.' : 'M.'); }
+  const used = stat => stat !== 'Shield' && stat !== 'HitDamage' && (!statSide(stat) || types.has(statSide(stat)));
+  const best = new Map(), skills = new Map();   // hero -> stat -> { v: all of this hero's effects at one moment, now: what the stat was then }
+  const giver = uid => f.units.get(uid)?.partnerOf && !view.mergePartners ? uid : f.top(uid)?.uid ?? uid;
+  for (const g of f.raw.guards || []) {
+    const r = f.units.get(g[1]); if (!g[2] || !r || r.team !== f.myTeam) continue;
+    const sums = new Map();
+    for (const i of g[3]) {
+      const [from, sk, stat, amount] = f.raw.helps[i], skill = aliasSkill(sk); if (giver(from) !== u.uid || view.noArt && isArtifact(skill)) continue;
+      const k = skill + '|' + stat; sums.set(k, (sums.get(k) || 0) + amount);
+    }
+    const all = new Map();
+    for (const [k, v] of sums) {
+      const cut = k.indexOf('|'), skill = +k.slice(0, cut), stat = k.slice(cut + 1); all.set(stat, (all.get(stat) || 0) + v);
+      let S = skills.get(skill); if (!S) skills.set(skill, S = new Map()); let to = S.get(stat); if (!to) S.set(stat, to = new Map());
+      if (Math.abs(v) > Math.abs(to.get(r.uid) || 0)) to.set(r.uid, v);
+    }
+    for (const [stat, v] of all) {
+      if (!used(stat)) continue;
+      let H = best.get(r.uid); if (!H) best.set(r.uid, H = new Map());
+      const o = H.get(stat); if (o && Math.abs(o.v) >= Math.abs(v)) continue;
+      const at = f.raw.guardStats.indexOf(stat); let now = null; for (let j = 0; j < g[4].length; j += 3) if (g[4][j] === at) now = g[4][j + 1];
+      H.set(stat, { v, now });
+    }
+  }
+  return { types, used, best, skills };
+}
 function drawDefenseHero(f, u) {
   if (!hasDefense(f)) return NO_DEFENSE;
-  const mode = view.bdMode || 'buff', S = defense(f, mode === 'buff'), E = S.G.get(u.uid);
-  if (!E) return `<p class="muted">${esc(u.name)} prevented no damage, and gave no shields or heals that were needed.</p>`;
-  const recv = [...E.recv].sort((a, b) => b[1] - a[1]), max = Math.max(1, ...recv.map(x => x[1]));
-  const bars = recv.map(([uid, v]) => { const r = f.units.get(uid); return `<div class="bar"><span class="n">${heroIcon(r)}${esc(r?.name || '?')}${uid === u.uid ? ' <span class="muted">(self)</span>' : ''}</span><span class="t"><i style="width:${(v / max * 100).toFixed(1)}%;background:${giverColor(f, r)}"></i></span><span class="v">${fmt(v)}</span></div>`; }).join('');
-  const by = new Map(); for (const x of E.src.values()) { let b = by.get(x.skill); if (!b) by.set(x.skill, b = { x, v: 0, lines: [] }); b.v += x.v; b.lines.push(x); }
-  const cards = [...by.values()].sort((a, b) => b.v - a.v).map(b => `<div class="cardx"><div class="h">${b.x.skill ? sourceIcon(f, b.x.skill, b.x.from) : plainIcon(0, 'HP')}<span>${esc(healName(f, b.x))}</span><span class="p">${fmt(b.v)}</span></div>
-      ${b.lines.sort((a, c) => c.v - a.v).map(x => `<div class="l">${esc(x.stat)} <span class="muted">${fmt(x.v)} · to ${[...x.recv].map(r => esc(f.units.get(r)?.name || '?')).join(', ')}</span></div>`).join('')}</div>`).join('');
-  return `<p class="muted">Saved for the others: <b>${fmt(E.others)}</b> (${pct(S.threat ? E.others / S.threat * 100 : 0)} of the enemy's damage): ${DEF_PARTS.filter(([k]) => E.kinds[k] > 0).map(([k, l]) => `${l.toLowerCase()} <b>${fmt(E.kinds[k])}</b>`).join(', ') || 'nothing'} · for itself: <b>${fmt(E.self)}</b></p>
-    <div class="bars wide">${bars}</div><p class="muted">${DEF_NOTE}</p><div class="cards">${cards}</div>`;
+  const mode = view.bdMode || 'buff', S = defense(f, mode === 'buff'), E = S.G.get(u.uid), G = defGiven(f, u);
+  if (!E && !G.skills.size) return `<p class="muted">${esc(u.name)} prevented no damage, and gave no shields or heals that were needed.</p>`;
+  const dash = '<span class="dash">-</span>', saved = uid => E?.recv.get(uid) || 0, name = uid => esc(f.units.get(uid)?.name || '?');
+  const heroes = f.raw.units.filter(x => x.team === f.myTeam && x.hero && (!x.summoner || x.partnerOf && !view.mergePartners)).map(x => x.uid);
+  // each hero: the stats it had from this one, and what came of it
+  const got = [...new Set([...(E?.recv.keys() || []), ...G.best.keys()])].filter(x => heroes.includes(x)).sort((a, b) => (a === u.uid) - (b === u.uid) || saved(b) - saved(a)), max = Math.max(1, ...got.map(saved));
+  const hrows = got.map(uid => {
+    const st = statLines([...(G.best.get(uid) || [])].map(([stat, o]) => [stat, `${signed(stat, o.v)}${STAT_POINTS.test(stat) && o.now > Math.abs(o.v) ? `</b> <span class="muted">of ${o.now.toLocaleString('en-US')}</span><b>` : ''}`]));
+    return `<tr><td><span class="bar" style="width:${saved(uid) / max * 100}%;background:#3f8f7a"></span><div class="cell">${heroIcon(f.units.get(uid))}<span>${name(uid)}${uid === u.uid ? ' <span class="muted">(self)</span>' : ''}</span></div></td><td><b>${saved(uid) ? fmt(saved(uid)) : dash}</b></td><td class="src">${st.join(' · ') || dash}</td></tr>`;
+  }).join('');
+  // each skill: what it gave to whom, and what that saved, by stat
+  const by = new Map(), B = (skill, from) => { let b = by.get(skill); if (!b) by.set(skill, b = { skill, from, v: 0, lines: [] }); return b; };
+  for (const x of E?.src.values() || []) { const b = B(x.skill, x.from); b.v += x.v; b.lines.push(x); }
+  for (const skill of G.skills.keys()) B(skill, u.uid);
+  const who = ids => ids.length >= heroes.length ? 'all heroes' : ids.length === heroes.length - 1 && !ids.includes(u.uid) ? 'all other heroes' : ids.map(name).join(', ');
+  const same = to => new Set(to.values()).size === 1;
+  const rows = [...by.values()].sort((a, b) => b.v - a.v).map(b => {
+    const gives = [], flat = new Map(), T = G.skills.get(b.skill) || new Map();
+    for (const [stat, to] of T) {
+      if (stat === 'Shield') { const v = [...to.values()], lo = Math.min(...v), hi = Math.max(...v); gives.push(`Shield <b>${lo === hi ? fmt(hi) : `${fmt(lo)} to ${fmt(hi)}`}</b> <span class="muted">for ${who([...to.keys()])}</span>`); continue; }
+      if (stat === 'HitDamage') { gives.push(`DMG of each hit <b>${signed(stat, Math.min(...to.values()))}</b> <span class="muted">for ${who([...to.keys()])}</span>`); continue; }
+      if (!G.used(stat)) continue;
+      // the same for everyone: one line; else every hero with its own value
+      if (same(to)) { const w = who([...to.keys()]); if (!flat.has(w)) flat.set(w, []); flat.get(w).push([stat, signed(stat, [...to.values()][0])]); }
+      else gives.push(`${statSide(stat)}${statBase(stat)} ${[...to].sort((x, y) => Math.abs(y[1]) - Math.abs(x[1])).map(([uid, v]) => `<span style="white-space:nowrap"><span class="muted">${name(uid)}</span> <b>${signed(stat, v)}</b></span>`).join(' · ')}`);
+    }
+    for (const [w, list] of flat) for (const t of statLines(list)) gives.push(`${t} <span class="muted">for ${w}</span>`);
+    for (const x of b.lines) {
+      if (/^Enemy /.test(x.stat) && x.n) gives.push(`${esc(x.stat)} <b>${(x.stat === 'Enemy ATK' ? signed('PhysicalAttack', -x.a / x.n) : x.stat === 'Enemy DEF penetration' ? '' : signed('', -x.a / x.n)) || 'lowered'}</b>`);
+      if (x.kind === 'heal') gives.push(`Healing <span class="muted">for ${who([...x.recv])}</span>`);
+      if (x.stat === 'DMG of the hit' && !T.has('HitDamage')) gives.push(`Takes part of each hit away <span class="muted">for ${who([...x.recv])}</span>`);
+    }
+    if (!gives.length && !b.lines.length) return '';
+    const lines = b.lines.sort((x, y) => y.v - x.v);
+    return `<tr data-k="${b.skill ? skillTip(f, f.units.get(b.from), b.skill) : ''}"><td class="src"><div class="cell">${b.skill ? sourceIcon(f, b.skill, b.from) : plainIcon(0, 'HP')}<span>${esc(healName(f, b))}</span></div></td><td class="src">${gives.map(x => `<div>${x}</div>`).join('') || dash}</td>
+      <td><b>${b.v ? fmt(b.v) : dash}</b>${lines.length > 1 ? lines.map(x => `<div class="muted">${esc(x.stat)} ${fmt(x.v)}</div>`).join('') : ''}</td></tr>`;
+  }).join('');
+  const miss = G.types.size === 1 ? ` The enemy only did ${G.types.has('P.') ? 'physical' : 'magical'} damage, so ${G.types.has('P.') ? 'magical' : 'physical'} defence is left out.` : '';
+  return `<p class="muted">Saved for the others: <b>${fmt(E?.others || 0)}</b> (${pct(S.threat && E ? E.others / S.threat * 100 : 0)} of the enemy's damage): ${DEF_PARTS.filter(([k]) => E?.kinds[k] > 0).map(([k, l]) => `${l.toLowerCase()} <b>${fmt(E.kinds[k])}</b>`).join(', ') || 'nothing'} · for itself: <b>${fmt(E?.self || 0)}</b></p>
+    <p class="muted"><b>Saved</b> is HP that hero would have lost without ${esc(u.name)}: damage that never happened, damage its shields took, and healing that was needed.${miss}</p>
+    <div class="bscroll"><table><thead><tr><th>Hero</th><th title="HP this hero would have lost without ${esc(u.name)}">Saved</th><th class="src" title="Everything ${esc(u.name)} had on this hero at one moment, at its highest. Grey: the hero's whole stat at that moment">Stats from ${esc(u.name)} <span class="muted">(at the highest)</span></th></tr></thead><tbody>${hrows}</tbody></table></div>
+    <div class="bscroll" style="margin-top:14px"><table><thead><tr><th class="src">Skill</th><th class="src" title="Measured in the fight, at its highest. A % of DEF gives more to heroes who have more DEF">What it gives</th><th title="HP the team would have lost without it. - : nothing that can be measured in HP (Max HP, Block, Crit Resist, Heal received)">Saved</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="muted">Values are before the game's diminishing returns. Max HP, Block, Crit Resist and Heal received help too, but have no "saved" number of their own.</p>`;
 }
 
 // ---------- damage modifiers (plugin 0.1.24+) ----------
