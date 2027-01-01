@@ -35,17 +35,17 @@ export function searchTargets(targets: TargetView[], q: string): TargetView[] {
 	return [...named, ...others]
 }
 
-/** Changes on staging or live by the day they were marked there, in this time zone, newest day first. */
-export function byReleaseDay<Item extends { target: TargetView }>(
+/** Changes by the day they reached their stage, in this time zone, newest day first. */
+export function byStageDay<Item extends { target: TargetView }>(
 	items: Item[],
 	timeZone: string,
 ): { title: string; items: Item[] }[] {
 	const readable = new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone })
-	const day = ({ target }: Item) => (target.releasedAt === null ? "" : dayIn(target.releasedAt, timeZone))
+	const day = ({ target }: Item) => (target.stageAt === null ? "" : dayIn(target.stageAt, timeZone))
 	return [...Map.groupBy(items, day)]
 		.sort(([a], [b]) => (a < b ? 1 : -1))
 		.map(([date, group]) => ({
-			title: date ? readable.format(group[0].target.releasedAt!) : "Date unknown",
+			title: date ? readable.format(group[0].target.stageAt!) : "Date unknown",
 			items: group,
 		}))
 }

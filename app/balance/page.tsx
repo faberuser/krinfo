@@ -327,7 +327,6 @@ export default async function BoardPage({ searchParams }: BoardPageProps) {
 								user={user}
 								label={group.label}
 								cards={full}
-								byDay={RELEASE_STAGES.some((stage) => stage === group.id)}
 								items={group.items.map((target) => ({
 									target,
 									content: full ? (
