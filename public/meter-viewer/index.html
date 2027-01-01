@@ -381,7 +381,7 @@ function prepare(raw, file) {
   const partner = u => u.summoner && Array.isArray(u.slots) && u.slots.some(x => x > 0);
   const top = uid => { let u = units.get(uid), n = 0; while (u && u.summoner && units.has(u.summoner) && !(partner(u) && !view.mergePartners) && n++ < 5) u = units.get(u.summoner); return u; };
   for (const u of raw.units) if (partner(u)) u.partnerOf = units.get(u.summoner)?.name || null;
-  const hits = raw.hits.map(h => ({ ms: h[0], src: h[1], tgt: h[2], skill: h[3], sub: h[4], op: h[5], dmg: h[6], flags: h[7], state: h[8] >= 0 ? raw.states[h[8]] : null, raw: h[9], hp: h[10], bs: h[11] ?? -1, ds: h[12] ?? -1, parts: h[13] && h[13].length ? h[13] : null, atk: h[14] ?? null, pg: null, mparts: null, pass: false, noCrit: false }));
+  const hits = raw.hits.map(h => ({ ms: h[0], src: h[1], tgt: h[2], skill: h[3], sub: h[4], op: h[5], dmg: h[6], flags: h[7], state: h[8] >= 0 ? raw.states[h[8]] : null, raw: h[9], hp: h[10], bs: h[11] ?? -1, ds: h[12] ?? -1, parts: h[13] && h[13].length ? h[13] : null, atk: h[14] ?? null, pg: null, mparts: null, sg: null, cuts: null, pass: false, noCrit: false }));
   // Plugin 0.1.24+: each damage modifier the game applied to the hit (mparts: [mlab index, ln(factor) x 1e6, stacks] ...).
   const mpCol = (raw.hitCols || []).indexOf('mparts');
   if (mpCol >= 0) raw.hits.forEach((h, i) => { const m = h[mpCol]; if (Array.isArray(m) && m.length) hits[i].mparts = m; });
@@ -393,6 +393,9 @@ function prepare(raw, file) {
     if (Array.isArray(p) && p.length) hits[i].pg = p;
     if (Array.isArray(m) && m.length) hits[i].mparts = m;
   });
+  // Plugin 0.1.31+: what made an enemy's hit on a hero smaller (sumDefense)
+  const sgCol = (raw.hitCols || []).indexOf('sg'), cutCol = (raw.hitCols || []).indexOf('cuts');
+  if (sgCol >= 0) raw.hits.forEach((h, i) => { if (h[sgCol]?.length) hits[i].sg = h[sgCol]; if (h[cutCol]?.length) hits[i].cuts = h[cutCol]; });
   raw.hits = null;   // everything below works on hits: the raw rows need not stay in memory
   const mlabs = (raw.mlabs || []).map(m => ({ from: m[0], skill: aliasSkill(m[1]), op: m[2], type: m[3], holder: m[4] }));
   // Buffs on the attacker / debuffs on the target when the hit landed (plugin 0.1.5+).
@@ -997,6 +1000,126 @@ function drawSupportHero(f, u) {
     <div class="cards">${cards}</div>`;
 }
 
+// ---------- defensive contribution: what each hero did to keep the others alive (plugin 0.1.31+) ----------
+// Three things, all in HP: damage prevented (DEF, DMG reduction, the enemy's ATK down...), damage taken by shields, and healing that
+// was needed (not what went over the max HP). Prevented: a hit for D that shields cut by C reached the shields as B = D + C; without
+// stat effects worth ln S it would have been B x e^S. perBuff: what more the hit would have done without this hero's effects
+// (B x (e^w - 1)); otherwise the hero's share of everything prevented.
+// threat: what the enemy's hits would have done with no help from anyone. It is what shares are measured against.
+const DEF_PARTS = [['prevent', 'Prevented', '#4f8fd6'], ['shield', 'Shields', '#c9a13b'], ['heal', 'Healing', '#4ba36a']];
+const hasDefense = f => (f.raw.hitCols || []).includes('sg');
+function defense(f, perBuff) {
+  const memo = f._sdef || (f._sdef = new Map()), id = `${perBuff}|${!!view.noArt}|${!!view.mergePartners}`;
+  let out = memo.get(id);
+  if (!out) memo.set(id, out = sumDefense(f, perBuff));
+  return out;
+}
+function sumDefense(f, perBuff) {
+  const states = new Set(f.buffs.map(b => b.from + '|' + b.skill)), G = new Map();
+  let threat = 0, taken = 0, healed = 0;
+  const ours = uid => { const u = f.top(uid); return u && u.team === f.myTeam ? u : null; };
+  const add = (g, me, kind, skill, from, stat, v, a) => {
+    if (!(v > 0)) return;
+    let E = G.get(g.uid); if (!E) G.set(g.uid, E = { uid: g.uid, others: 0, self: 0, kinds: { prevent: 0, shield: 0, heal: 0 }, over: 0, healOut: 0, recv: new Map(), src: new Map() });
+    if (kind) { if (g.uid === me) E.self += v; else { E.others += v; E.kinds[kind] += v; } E.recv.set(me, (E.recv.get(me) || 0) + v); }
+    const k = skill + '|' + stat; let x = E.src.get(k); if (!x) E.src.set(k, x = { skill, from, stat, kind, v: 0, others: 0, a: 0, n: 0, recv: new Set() });
+    x.v += v; if (g.uid !== me) x.others += v; if (a != null) { x.a += a; x.n++; } x.recv.add(me);
+  };
+  for (const h of f.hits) {
+    const me = ours(h.tgt); if (!me) continue;
+    const by = f.top(h.src); if (!by || by.team === f.myTeam) continue;
+    let base = h.dmg; taken += h.dmg;
+    for (let i = 0; h.cuts && i < h.cuts.length; i += 4) {
+      const skill = aliasSkill(h.cuts[i + 1]), g = ours(h.cuts[i]), pts = h.cuts[i + 3]; base += pts;
+      if (g && !(view.noArt && isArtifact(skill))) add(g, me.uid, h.cuts[i + 2] === 0 ? 'shield' : 'prevent', skill, h.cuts[i], h.cuts[i + 2] === 0 ? 'Shield' : 'DMG of the hit', pts);
+    }
+    // the sources of the stat steps, each with its part of the ln; then per giver
+    let L = 0; const list = [], per = new Map();
+    for (let i = 0; h.sg && i + 1 < h.sg.length; i += 2) {
+      const set = f.psets[h.sg[i]], ln = h.sg[i + 1] / 1e6; if (!set) continue;
+      let sum = 0; for (let j = 1; j < set.length; j += 2) sum += set[j];
+      for (let j = 0; j + 1 < set.length; j += 2) {
+        const x = f.srcs[set[j]], g = x && ours(x.from); if (!g || view.noArt && isArtifact(x.skill)) continue;
+        if (g.uid === me.uid && !states.has(x.from + '|' + x.skill)) continue;   // the hero's own gear
+        const w = sum ? ln * set[j + 1] / sum : ln / (set.length / 2);
+        L += w; list.push([g, x, w, set[j + 1]]);
+      }
+    }
+    threat += base * Math.exp(L);
+    if (!(L > 0) || !(base > 0)) continue;
+    const all = base * (Math.exp(L) - 1);
+    for (const [g, , w] of list) per.set(g, (per.get(g) || 0) + w);
+    for (const [g, x, w, a] of list) { const W = per.get(g); add(g, me.uid, 'prevent', x.skill, x.from, x.stat, (perBuff ? base * (Math.exp(W) - 1) * w / W : all * w / L), a); }
+  }
+  for (const [, src, tgt, sk, heal, over] of f.raw.heals || []) {
+    const g = ours(src), me = ours(tgt); if (!g || !me) continue;
+    const skill = aliasSkill(sk); if (view.noArt && isArtifact(skill)) continue;
+    healed += heal; add(g, me.uid, 'heal', skill, src, 'Heal', heal);
+    const E = G.get(g.uid); if (E && g.uid !== me.uid) { E.over += over; E.healOut += heal + over; }
+  }
+  return { G, threat, taken, healed };
+}
+const NO_DEFENSE = '<p class="note">This fight has no defensive contribution: healing, shields and prevented damage are recorded from plugin 0.1.32 on (Setup > Update, then do a fight).</p>';
+const healName = (f, x) => x.skill ? srcName(f, x.skill, x.from) : 'Lifesteal and HP recovery';
+const DEF_NOTE = 'In HP: damage prevented (DEF, DMG reduction, weaker enemy hits), damage that shields took, and healing without what went over the max HP.';
+const splitBar = (parts, max) => `<span style="display:flex;height:12px;min-width:160px;border-radius:3px;overflow:hidden">${parts.map(([v, c, t]) => `<i style="width:${(v / max * 100).toFixed(2)}%;background:${c}" data-t="${esc(t)}"></i>`).join('')}</span>`;
+function drawDefenseTable(f) {
+  if (!hasDefense(f)) return NO_DEFENSE;
+  const mode = view.bdMode || 'buff', S = defense(f, mode === 'buff');
+  const list = [...S.G.values()].filter(e => f.units.get(e.uid)?.hero).sort((a, b) => b.others - a.others), max = Math.max(1, ...list.map(e => e.others));
+  const dash = '<span class="dash">-</span>', n = v => v > 0 ? fmt(v) : dash;
+  const body = list.map(e => {
+    const u = f.units.get(e.uid), by = new Map();
+    for (const x of e.src.values()) if (x.others > 0) { const nm = healName(f, x); by.set(nm, (by.get(nm) || 0) + x.others); }
+    return `<tr class="r" data-uid="${e.uid}"><td><span class="bar" style="width:${e.others / max * 100}%;background:#3f8f7a"></span><div class="cell">${heroIcon(u)}<span>${esc(u.name)}</span></div></td>
+      <td><b>${n(e.others)}</b></td><td>${pct(S.threat ? e.others / S.threat * 100 : 0)}</td>${DEF_PARTS.map(([k]) => `<td>${n(e.kinds[k])}</td>`).join('')}<td>${e.healOut ? pct(e.over / e.healOut * 100) : dash}</td><td>${n(e.self)}</td>
+      <td class="muted src">${[...by].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => esc(x[0])).join(', ')}</td></tr>`;
+  }).join('');
+  return `<div class="tabs" style="align-items:center"><span class="muted">${DEF_NOTE} ${mode === 'buff' ? 'Prevented: what more the hits would have done without this hero; rows overlap.' : 'Prevented: split between everyone who helped; shares add up.'}</span><span style="margin-left:auto">${bdModeTabs(mode)}</span></div>
+    <div class="tscroll"><table><thead><tr><th>Hero</th><th title="Damage prevented + damage taken by shields + healing, for the other heroes">Saved for team</th><th title="Against all the damage the enemy's hits would have done with no help from anyone (${esc(String(fmt(S.threat)).replace(/<[^>]+>/g, ''))}). Healing can take it past 100%">Of enemy DMG</th>
+    <th title="Damage that never happened: DEF, Tough, DMG reduction, effects that cut a hit, and the enemy's ATK or DMG dealt going down">Prevented</th><th title="Damage that shields took. A shield nobody hit counts for nothing">Shields</th><th title="HP actually given back">Healing</th><th title="Part of its healing of others that was over their max HP (not counted)">Overheal</th>
+    <th title="The same for itself: its own buffs, shields, heals and lifesteal">Self</th><th style="text-align:left">Biggest sources</th></tr></thead><tbody>${body}</tbody></table></div>
+    <p class="muted">Your heroes took ${fmt(S.taken)} and were healed for ${fmt(S.healed)}. Not in here, because the game gives no size for it: hits that were dodged or hit an immune hero, blocks, more max HP, dispels, and CC on the enemy.</p>`;
+}
+// Both contributions as one number. They are different things (enemy HP and our HP), so they are compared by share: of all the damage
+// that help added, and of everything that help saved, how much came from this hero. The weight between the two is the player's call.
+function totalData(f) {
+  const mode = view.bdMode || 'buff', O = f.hasParts && f.srcRule >= 2 ? support(f, mode === 'buff') : null, D = hasDefense(f) ? defense(f, mode === 'buff') : null;
+  const heroes = f.raw.units.filter(u => u.team === f.myTeam && u.hero && (!u.summoner || u.partnerOf && !view.mergePartners));
+  const rows = heroes.map(u => ({ u, off: O?.G.get(u.uid)?.others || 0, def: D?.G.get(u.uid)?.others || 0, own: O?.recvTotal.get(u.uid) || 0 }));
+  const so = rows.reduce((a, r) => a + r.off, 0), sd = rows.reduce((a, r) => a + r.def, 0);
+  let w = (view.totW ?? 50) / 100; if (!(sd > 0)) w = 1; else if (!(so > 0)) w = 0;
+  for (const r of rows) { r.so = so ? r.off / so : 0; r.sd = sd ? r.def / sd : 0; r.a = r.so * w * 100; r.b = r.sd * (1 - w) * 100; r.score = r.a + r.b; }
+  return { O, D, w, rows: rows.sort((a, b) => b.score - a.score || b.own - a.own) };
+}
+function drawTotalTable(f) {
+  const T = totalData(f), mode = view.bdMode || 'buff';
+  if (!T.O && !T.D) return '<p class="muted">This fight was logged before contributions were recorded (plugin 0.1.8 and later).</p>';
+  const max = Math.max(1, ...T.rows.map(r => r.score)), dash = '<span class="dash">-</span>', p1 = v => pct(v * 100);
+  const body = T.rows.map(r => `<tr class="r" data-uid="${r.u.uid}"><td><div class="cell">${heroIcon(r.u)}<span>${esc(r.u.name)}</span></div></td><td><b>${r.score.toFixed(1)}</b></td>
+      <td>${splitBar([[r.a, '#5b6ad8', `From damage added: ${r.a.toFixed(1)}`], [r.b, '#3f8f7a', `From keeping the team alive: ${r.b.toFixed(1)}`]], max)}</td>
+      <td>${r.off ? `${fmt(r.off)} <span class="muted">${p1(r.off / (T.O.teamTotal || 1))}</span>` : dash}</td><td>${r.off ? p1(r.so) : dash}</td>
+      <td>${r.def ? `${fmt(r.def)} <span class="muted">${p1(r.def / (T.D.threat || 1))}</span>` : dash}</td><td>${r.def ? p1(r.sd) : dash}</td><td>${r.own ? fmt(r.own) : dash}</td></tr>`).join('');
+  return `${T.D ? '' : `${NO_DEFENSE.replace('.</p>', '. The score below is damage only.</p>')}`}<div class="tabs" style="align-items:center"><span class="muted">Help for the other heroes only. Score: this hero's share of all the help in the fight; the scores add up to 100.</span><span style="margin-left:auto">${T.D ? pick('totW', 50, [[75, 'Mostly damage'], [50, 'Even'], [25, 'Mostly survival']], 'Weight') : ''} ${bdModeTabs(mode)}</span></div>
+    <div class="legend"><span><i style="background:#5b6ad8"></i>Damage added (${Math.round(T.w * 100)}% of the score)</span><span><i style="background:#3f8f7a"></i>Saved for team (${Math.round((1 - T.w) * 100)}%)</span></div>
+    <div class="tscroll"><table><thead><tr><th>Hero</th><th title="Share of the damage help x its weight + share of the defensive help x its weight">Score</th><th></th><th title="Damage its buffs, debuffs and auras added to the others, and how much of the team's damage that is">Damage added</th><th title="Of all the damage that help added">Share</th>
+    <th title="Damage prevented, shields and healing for the others, and how much of the enemy's damage that is">Saved for team</th><th title="Of everything that help saved">Share</th><th title="Its own damage, for comparison. Not in the score">Own DMG</th></tr></thead><tbody>${body}</tbody></table></div>
+    <p class="muted">A gauge, not a verdict: adding damage and keeping heroes alive can't be measured in the same unit, so the weight is up to you. In a fight where nobody is in danger, turn it to damage.</p>`;
+}
+// Hero page, under what it added to the damage.
+function drawDefenseHero(f, u) {
+  if (!hasDefense(f)) return NO_DEFENSE;
+  const mode = view.bdMode || 'buff', S = defense(f, mode === 'buff'), E = S.G.get(u.uid);
+  if (!E) return `<p class="muted">${esc(u.name)} prevented no damage, and gave no shields or heals that were needed.</p>`;
+  const recv = [...E.recv].sort((a, b) => b[1] - a[1]), max = Math.max(1, ...recv.map(x => x[1]));
+  const bars = recv.map(([uid, v]) => { const r = f.units.get(uid); return `<div class="bar"><span class="n">${heroIcon(r)}${esc(r?.name || '?')}${uid === u.uid ? ' <span class="muted">(self)</span>' : ''}</span><span class="t"><i style="width:${(v / max * 100).toFixed(1)}%;background:${giverColor(f, r)}"></i></span><span class="v">${fmt(v)}</span></div>`; }).join('');
+  const by = new Map(); for (const x of E.src.values()) { let b = by.get(x.skill); if (!b) by.set(x.skill, b = { x, v: 0, lines: [] }); b.v += x.v; b.lines.push(x); }
+  const cards = [...by.values()].sort((a, b) => b.v - a.v).map(b => `<div class="cardx"><div class="h">${b.x.skill ? sourceIcon(f, b.x.skill, b.x.from) : plainIcon(0, 'HP')}<span>${esc(healName(f, b.x))}</span><span class="p">${fmt(b.v)}</span></div>
+      ${b.lines.sort((a, c) => c.v - a.v).map(x => `<div class="l">${esc(x.stat)} <span class="muted">${fmt(x.v)} · to ${[...x.recv].map(r => esc(f.units.get(r)?.name || '?')).join(', ')}</span></div>`).join('')}</div>`).join('');
+  return `<p class="muted">Saved for the others: <b>${fmt(E.others)}</b> (${pct(S.threat ? E.others / S.threat * 100 : 0)} of the enemy's damage): ${DEF_PARTS.filter(([k]) => E.kinds[k] > 0).map(([k, l]) => `${l.toLowerCase()} <b>${fmt(E.kinds[k])}</b>`).join(', ') || 'nothing'} · for itself: <b>${fmt(E.self)}</b></p>
+    <div class="bars wide">${bars}</div><p class="muted">${DEF_NOTE}</p><div class="cards">${cards}</div>`;
+}
+
 // ---------- damage modifiers (plugin 0.1.24+) ----------
 // The game's damage modifiers (IAttackModifier / IDamageModifier) multiply a hit after the stats: DMG vs bosses, vs a race
 // or non-heroes, per-stack passives, shields. Each one's factor is logged per hit, so each is measured exactly here.
@@ -1547,12 +1670,13 @@ function drawList() {
 const listSize = () => { const n = +lsGet('krm.listSize', 10); return LIST_PAGE_SIZES.includes(n) ? n : 10; };
 
 // The buff views share one tab, with a second row to pick between them.
-const FIGHT_BUFFS = [['party', 'Party buffs'], ['who', 'Who got buffs'], ['self', 'Self buffs'], ['debuff', 'Debuffs'], ['foe', 'Boss debuffs']];
+const FIGHT_BUFFS = [['party', 'Party buffs'], ['who', 'Who got buffs'], ['self', 'Self buffs'], ['def', 'Defensive buffs'], ['debuff', 'Debuffs'], ['foe', 'Boss debuffs']];
+const FIGHT_SUPPORT = [['support', 'Damage contribution'], ['sdef', 'Defensive contribution'], ['stot', 'Total contribution']];
 const HERO_BUFFS = FIGHT_BUFFS.filter(x => x[0] !== 'who');
 function drawFight(f) {
   const mode = view.mode === 'phases' && !phaseData(f) ? 'dealt' : view.mode || 'dealt';
   const team = mode === 'enemy' ? (f.myTeam === 0 ? 1 : 0) : f.myTeam;
-  const buffMode = ['party', 'self', 'debuff'].includes(mode), inBuffs = FIGHT_BUFFS.some(x => x[0] === mode);
+  const buffMode = ['party', 'self', 'debuff'].includes(mode), inBuffs = FIGHT_BUFFS.some(x => x[0] === mode), inSup = FIGHT_SUPPORT.some(x => x[0] === mode);
   const rows = groupUnits(f, team, mode === 'taken' ? 'taken' : 'dealt'), passCol = mode === 'dealt' && f.hasPassed;
   const total = rows.reduce((s, r) => s + r.dmg, 0);
   const max = rows[0]?.dmg || 1;
@@ -1564,17 +1688,18 @@ function drawFight(f) {
       <td>${fmt(r.dmg)}</td><td>${fmt(r.dmg / f.dur * 1000)}</td><td>${pct(r.dmg / total * 100)}</td>${passCol ? `<td>${r.passed ? `${fmt(r.passed)} <span class="muted">${pct(r.passed / (view.ownDmg ? r.dmg + r.passed : r.dmg) * 100)}</span>` : '<span class="dash">-</span>'}</td>` : ''}<td>${critRate(r)}</td>
       <td>${fmt(r.max)}</td><td>${mode === 'taken' ? '<span class="dash">-</span>' : r.casts}</td><td>${r.hits}</td></tr>`;
   }).join('');
-  const ownTg = mode === 'dealt' || mode === 'phases' || mode === 'support' || buffMode ? ownToggle(f) : '';
+  const ownTg = mode === 'dealt' || mode === 'phases' || mode === 'support' || mode === 'stot' || buffMode ? ownToggle(f) : '';
   const b = f.boss;
   const bossLine = b ? `<span>Target <b>${esc(b.name || '?')}</b> · max HP <b>${fmt(b.maxHp)}</b> · damage taken <b>${fmt(f.taken[b.uid] || 0)}</b></span>` : '';
   $main.innerHTML = `<div class="meta"><span>Duration <b>${secs(f.dur)}</b></span>${f.file !== LIVE_NAME && f.raw.result ? `<span>Result <b>${RESULTS[f.raw.result[0]][0]}</b></span>` : ''}<span>Dungeon <b>${esc(f.raw.chapter)}-${esc(f.raw.dungeon)}</b> difficulty <b>${esc(f.raw.difficulty)}</b></span>${bossLine}<span>${esc(f.raw.date)}</span></div>
-    <div class="tabs">${[['dealt', 'Damage dealt'], ...(phaseData(f) ? [['phases', 'Phases']] : []), ['support', 'Support'], ['amps', 'Boss amps'], ['cc', 'CC'], [inBuffs ? mode : view.buffTab || 'party', 'Buffs'], ['taken', 'Damage taken'], ['enemy', 'Enemy damage']].map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}
+    <div class="tabs">${[['dealt', 'Damage dealt'], ...(phaseData(f) ? [['phases', 'Phases']] : []), [inSup ? mode : view.supTab || 'support', 'Support'], ['amps', 'Boss amps'], ['cc', 'CC'], [inBuffs ? mode : view.buffTab || 'party', 'Buffs'], ['taken', 'Damage taken'], ['enemy', 'Enemy damage']].map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}
       ${ownTg}${f.raw.units.some(u => u.partnerOf) ? `<button id="mergeP" class="${ownTg ? '' : 'push'}" title="Partner summons like Seves: their own row, or counted for their owner">${view.mergePartners ? 'Partners in owner' : 'Partners on own row'}</button>` : ''}</div>
+    ${inSup ? `<div class="tabs sub">${FIGHT_SUPPORT.map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
     ${inBuffs ? `<div class="tabs sub">${FIGHT_BUFFS.map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
-    ${mode === 'phases' ? drawPhases(f) + drawPhaseBuffs(f) : mode === 'amps' ? drawAmps(f) : mode === 'cc' ? drawCc(f) : mode === 'who' ? drawWho(f) : mode === 'foe' ? drawFoe(f) : mode === 'support' ? drawSupportTable(f) : buffMode ? buffTable(f, rows, mode, null, r => `${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span>`) : `<div class="tscroll"><table><thead><tr><th>${mode === 'taken' ? 'Unit' : 'Hero'}</th><th title="Damage">DMG</th><th title="Damage per second">DPS</th><th title="Share of the total">D%</th>${passCol ? `<th title="${esc(PASS_TIP)}. ${view.ownDmg ? 'Left out of the other columns' : 'Part of DMG'}. The % is of all the hero's damage">Passed on</th>` : ''}
+    ${mode === 'phases' ? drawPhases(f) + drawPhaseBuffs(f) : mode === 'amps' ? drawAmps(f) : mode === 'cc' ? drawCc(f) : mode === 'who' ? drawWho(f) : mode === 'foe' ? drawFoe(f) : mode === 'def' ? drawDef(f) : mode === 'support' ? drawSupportTable(f) : mode === 'sdef' ? drawDefenseTable(f) : mode === 'stot' ? drawTotalTable(f) : buffMode ? buffTable(f, rows, mode, null, r => `${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span>`) : `<div class="tscroll"><table><thead><tr><th>${mode === 'taken' ? 'Unit' : 'Hero'}</th><th title="Damage">DMG</th><th title="Damage per second">DPS</th><th title="Share of the total">D%</th>${passCol ? `<th title="${esc(PASS_TIP)}. ${view.ownDmg ? 'Left out of the other columns' : 'Part of DMG'}. The % is of all the hero's damage">Passed on</th>` : ''}
     <th title="${CRIT_TIP}">CRIT</th><th title="Biggest single hit">MaxH</th><th title="Skills used">Casts</th><th>Hits</th></tr></thead><tbody>${body}</tbody></table></div>`}
     ${mode === 'dealt' ? `<div class="card"><h3 class="hrow">DPS over time <span class="muted">(each point: average DPS over the last ${(view.dpsWin || 10000) / 1000} s)</span><span class="sp"></span>${pick('dpsWin', 10000, [[1000, '1 s'], [3000, '3 s'], [5000, '5 s'], [10000, '10 s']], 'Window')}</h3>${dpsChart(f, rows.slice(0, 8))}</div>` : ''}`;
-  $main.querySelectorAll('.tabs button[data-m]').forEach(bt => bt.onclick = () => { view.mode = bt.dataset.m; if (FIGHT_BUFFS.some(x => x[0] === view.mode)) view.buffTab = view.mode; draw(); });
+  $main.querySelectorAll('.tabs button[data-m]').forEach(bt => bt.onclick = () => { view.mode = bt.dataset.m; if (FIGHT_BUFFS.some(x => x[0] === view.mode)) view.buffTab = view.mode; if (FIGHT_SUPPORT.some(x => x[0] === view.mode)) view.supTab = view.mode; draw(); });
   wireOwn();
   if (mode === 'amps') wireAmps(f);
   if (mode === 'cc') wireCc(f);
@@ -1583,7 +1708,7 @@ function drawFight(f) {
   const mp = document.getElementById('mergeP'); if (mp) mp.onclick = () => { view.mergePartners = !view.mergePartners; draw(); };
   $main.querySelectorAll('[data-bm]').forEach(bt => bt.onclick = () => { view.bdMode = bt.dataset.bm; draw(); });
   $main.querySelectorAll('[data-art]').forEach(bt => bt.onclick = () => { view.noArt = bt.dataset.art === 'off'; draw(); });
-  if (mode !== 'taken') $main.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { view = { ...view, page: 'hero', uid: +tr.dataset.uid, hmode: mode === 'support' ? 'support' : mode === 'foe' ? 'foe' : view.hmode }; draw(); });
+  if (mode !== 'taken') $main.querySelectorAll('tr.r').forEach(tr => tr.onclick = () => { view = { ...view, page: 'hero', uid: +tr.dataset.uid, hmode: inSup ? 'support' : mode === 'foe' || mode === 'def' ? mode : view.hmode }; draw(); });
 }
 
 // ---------- boss amps (plugin 0.1.17+) ----------
@@ -2070,6 +2195,104 @@ function drawFoe(f, only) {
   return `${old}${hrows ? `<div class="tscroll"><table><thead><tr><th>Hero</th><th title="Length of the enemy's CC on this hero, added up">CC'd</th><th title="CCs that landed">CCs</th>${D.rec ? `<th title="Time with at least one debuff from the enemy">Debuffed</th>
       <th class="src" title="The biggest difference each stat had at one moment, with all of the enemy's effects against without them">Biggest stat change</th><th class="src" title="How much more a hit that goes through DEF does with the DEF that was lost, at its worst. Before the enemy's Penetration, and without its DMG taken effects">More DMG through DEF</th>` : ''}</tr></thead><tbody>${hrows}</tbody></table></div>` : ''}
     <div class="card"><h3>By enemy skill <span class="muted">(measured in the fight; the grey text is the game's own)</span></h3><div class="bscroll"><table><thead><tr><th>Skill</th><th class="src">What it did</th><th class="src">${mine ? '' : 'To'}</th><th>First at</th></tr></thead><tbody>${[...D.skills, ...D.quiet].map(row).join('')}</tbody></table></div></div>`;
+}
+
+// ---------- what keeps our heroes alive: defensive buffs ----------
+// Plugin 0.1.31+ logs them with their strength. guards: a row per hero whenever something changed: [ms, uid, alive, helps by number,
+// [stat, now, without teammates' effects, ...], hit taken now against without them (1/1000) physical, magical]; helps: [from, skill, stat, amount].
+// Older logs only have the buffs on the buff bar: the defensive ones are picked by their state, icon and skill text, without numbers.
+const DEF_STATE = /Defen[sc]e|Shield|Immun|AntiCC|_MD$|Immortal|Untargetable|Dodge|Block|Barrier|(^|_)(Heal|Hot)($|_)/i;
+const DEF_TEXT = /(reduc|decreas|lower)\w*[^.]*DMG[^.]*\b(tak|receiv)|(increas|rais|boost)\w*[^.]*\b((?<!ignor\w* )DEF(?! Pen)|Max HP|Block|Dodge|Tough|(CC|Crit|Debuff) Resist|Heal Rate)\b|\btakes? [\d%]+ reduced\b|(?<!Imperial )shield|immun|invincib|heals?\b[^.]*\bevery\b/i;
+// without colour codes, and without the dots that don't end a sentence (P.DEF, 0.5)
+const plainGame = d => realText(d).replace(/\[([0-9A-Fa-f]{6}|-|\/?[a-z]+)\]/g, '').replace(/\b([PM])\.(?=[A-Z])/g, '$1 ').replace(/(\d)\.(?=\d)/g, '$1,');
+// stats where the smaller value is the better one
+const isLower = s => /Weakness$/.test(s);
+function defData(f, only) {
+  const rec = Array.isArray(f.raw.guards), heroes = new Map(), rows = new Map();
+  const giver = uid => f.units.get(uid)?.partnerOf ? uid : f.top(uid)?.uid ?? uid;
+  const mine = u => u && u.team === f.myTeam && (!u.summoner || u.partnerOf) && (!only || u.uid === only.uid);
+  const row = (who, skill, b) => { const k = who + '|' + skill; let r = rows.get(k); if (!r) rows.set(k, r = { key: k, who, skill, b, first: Infinity, stats: new Map(), per: new Map(), to: new Set() }); return r; };
+  if (rec) {
+    const by = new Map();
+    for (const g of f.raw.guards) { if (!by.has(g[1])) by.set(g[1], []); by.get(g[1]).push(g); }
+    for (const [uid, gs] of by) {
+      const u = f.units.get(uid); if (!mine(u)) continue;
+      const h = { u, ms: 0, p: 0, m: 0, bestP: 1000, bestM: 1000, best: new Map(), shield: 0 }; heroes.set(uid, h);
+      // before its first row nothing was on it
+      const lead = Math.max(0, gs[0][0] - f.t0); h.ms = lead; h.p = h.m = lead * 1000;
+      gs.forEach((g, i) => {
+        const ms = Math.max(0, (i + 1 < gs.length ? gs[i + 1][0] : Math.max(f.tEnd, g[0])) - g[0]);
+        if (!g[2]) return;   // dead
+        h.ms += ms; h.p += g[5] * ms; h.m += g[6] * ms; h.bestP = Math.min(h.bestP, g[5]); h.bestM = Math.min(h.bestM, g[6]);
+        for (let j = 0; j < g[4].length; j += 3) {
+          const stat = f.raw.guardStats[g[4][j]], now = g[4][j + 1], base = g[4][j + 2], w = h.best.get(stat), sign = isLower(stat) ? -1 : 1;
+          if (sign * (now - base) > 0 && (!w || Math.abs(now - base) > Math.abs(w.now - w.base))) h.best.set(stat, { now, base });
+        }
+        const sums = new Map(), on = new Set(); let shield = 0;
+        for (const hi of g[3]) {
+          const [from, sk, stat, amount] = f.raw.helps[hi], r = row(giver(from), aliasSkill(sk), null), k = r.key + '|' + stat;
+          const o = sums.get(k) || { r, stat, v: 0 }; sums.set(k, o); o.v += amount; on.add(r);
+          if (stat === 'Shield' && from !== uid) shield += amount;
+        }
+        h.shield = Math.max(h.shield, shield);
+        for (const r of on) { r.per.set(uid, (r.per.get(uid) || 0) + ms); r.to.add(uid); r.first = Math.min(r.first, g[0]); }
+        for (const o of sums.values()) { const x = o.r.stats.get(o.stat) || new Map(); o.r.stats.set(o.stat, x); if (Math.abs(o.v) > Math.abs(x.get(uid) || 0)) x.set(uid, o.v); }
+      });
+    }
+  }
+  // what the buff bar shows and no stat does (immunities, heals over time), and everything in an older log
+  if (f.hasBuffs) for (const w of whoData(f).rows) {
+    const b = w.b, skill = b.skill, key = w.who + '|' + skill;
+    if (!b.positive || w.key.startsWith('gear|') || WHO_STATS[b.state]) continue;
+    const have = rows.get(key); if (have) { have.b = b; continue; }
+    const states = f.buffs.filter(x => x.positive && x.skill === skill && giver(x.from) === w.who);
+    // the "defense up" icon is also used for DEF Penetration (May S1: 9010_2), so the icon only counts when there is no text
+    const text = plainGame(f.raw.descs?.[skill]);
+    if (!states.some(x => DEF_STATE.test(x.state) || !text && x.state !== '9010_2' && DEF_STATE.test(String(x.icon || '').replace(/^s_Icon_(Skill|Item)_.*/, ''))) && !DEF_TEXT.test(text)) continue;
+    const ivs = w.ivs.filter(iv => mine(f.units.get(iv.uid))); if (!ivs.length) continue;
+    const r = row(w.who, skill, b); r.first = ivs[0].from;
+    for (const iv of ivs) { r.per.set(iv.uid, (r.per.get(iv.uid) || 0) + iv.to - iv.from); r.to.add(iv.uid); }
+  }
+  for (const r of rows.values()) {
+    r.b = r.b || f.buffs.find(x => x.skill === r.skill && giver(x.from) === r.who) || { state: '', from: r.who, skill: r.skill, icon: null, positive: true };
+    r.team = [...r.to].some(x => x !== r.who);
+    r.name = srcName(f, r.skill, r.b.from) || stateLabel(String(r.b.state));
+  }
+  return { rec, heroes: [...heroes.values()], rows: [...rows.values()].sort((a, b) => a.first - b.first) };
+}
+function drawDef(f, only) {
+  if (!f.hasBuffs) return '<p class="muted">This fight was logged before buffs were recorded (plugin 0.1.5 and later record them).</p>';
+  const D = defData(f, only), dash = '<span class="dash">-</span>', name = uid => f.units.get(uid)?.name || 'Unknown', scope = view.dfScope ?? 0;
+  const all = f.raw.units.filter(u => u.team === f.myTeam && u.hero && !u.summoner).length;
+  const less = v => v === 1000 ? dash : `<b>${v < 1000 ? '−' : '+'}${(Math.abs(v - 1000) / 10).toFixed(1)}%</b>`;
+  const old = D.rec ? '' : '<p class="note">This log has which defensive buffs were up, but not how strong they were, and it misses hidden ones (auras, gear effects). Plugin 0.1.31 and later record both: Setup > Update, then do a fight.</p>';
+  const hrows = D.heroes.map(h => {
+    const best = statLines([...h.best].map(([st, w]) => [st, `${signed(st, w.now - w.base)}${STAT_POINTS.test(st) && w.base > 0 ? ` (+${(w.now / w.base * 100 - 100).toFixed(1)}%)` : ''}`]));
+    const cell = (sum, top) => { const v = h.ms ? Math.round(sum / h.ms) : 1000; return `${less(v)}${top < v ? ` <span class="muted">best ${less(top)}</span>` : ''}`; };
+    return `<tr class="r" data-uid="${h.u.uid}"><td><div class="cell">${heroIcon(h.u)}<span>${esc(h.u.name || '?')}</span></div></td><td>${cell(h.p, h.bestP)}</td><td>${cell(h.m, h.bestM)}</td><td>${h.shield ? fmt(h.shield) : dash}</td><td class="src">${best.join('<br>') || dash}</td></tr>`;
+  }).join('');
+  const rows = D.rows.filter(r => scope === 1 ? !r.team : r.team);
+  const body = rows.map(r => {
+    const fx = [], list = [];
+    for (const [stat, per] of r.stats) {
+      const vs = [...per.values()], lo = Math.min(...vs), hi = Math.max(...vs);
+      if (stat === 'Shield') { fx.push(`Shield <b>${lo === hi ? fmt(hi) : `${fmt(lo)} to ${fmt(hi)}`}</b>`); continue; }
+      if (stat === 'HitDamage') { fx.push(`DMG of each hit <b>${signed(stat, lo)}</b>`); continue; }
+      const a = signed(stat, Math.abs(lo) < Math.abs(hi) ? lo : hi), b = signed(stat, Math.abs(lo) < Math.abs(hi) ? hi : lo);
+      list.push([stat, a === b ? b : `${a} to ${b}`]);
+    }
+    fx.push(...statLines(list));
+    const d = realText(f.raw.descs?.[r.skill]), up = [...r.per.values()].reduce((a, b) => a + b, 0) / Math.max(1, r.per.size);
+    return `<tr><td class="src"><div class="cell">${buffIcon(f, { b: r.b })}<span>${esc(r.name)}</span></div></td><td class="src">${esc(name(r.who))}</td>
+      <td class="src">${fx.map(x => `<div>${x}</div>`).join('')}${d ? `<div class="muted" style="margin-top:4px;max-width:720px">${gameText(d)}</div>` : fx.length ? '' : dash}</td>
+      <td class="src" style="min-width:110px">${only ? '' : r.to.size >= all ? 'all heroes' : esc([...r.to].map(name).join(', '))}</td>
+      <td title="Average of the heroes that had it">${pct(Math.min(100, up / f.dur * 100))}</td><td>${secs(Math.max(0, r.first - f.t0))}</td></tr>`;
+  }).join('');
+  return `${old}${hrows ? `<div class="tscroll"><table><thead><tr><th>Hero</th><th title="How much less a physical hit does because of teammates' DEF, DMG taken, Tough and DMG reduction effects: average over the fight, and at its best. Before the enemy's Penetration">P.DMG taken</th><th title="The same for magical hits">M.DMG taken</th>
+      <th title="The most shield from teammates it had at one time">Biggest shield</th><th class="src" title="The biggest difference each stat had at one moment, with teammates' effects against without them">Biggest stat gain from teammates</th></tr></thead><tbody>${hrows}</tbody></table></div>` : ''}
+    <div class="card"><h3 class="hrow">By buff <span class="muted">${D.rec ? '(numbers measured in the fight; the grey text is the game\'s own)' : '(the text is the game\'s own)'}</span><span class="sp"></span>${pick('dfScope', 0, [[0, 'From teammates'], [1, 'Self only']], 'Show')}</h3>
+    ${rows.length ? `<div class="bscroll"><table><thead><tr><th>Buff</th><th class="src">From</th><th class="src">What it does</th><th class="src">${only ? '' : 'To'}</th><th title="Share of the fight it was up, average of the heroes that had it">Uptime</th><th>First at</th></tr></thead><tbody>${body}</tbody></table></div>` : `<p class="muted">No defensive buffs ${scope === 1 ? 'that heroes only gave themselves' : 'from teammates'} in this fight.</p>`}
+    ${D.rec ? '<p class="muted">Amounts are before the game\'s diminishing returns; the P/M.DMG taken columns include them. Shields, dodge, block and effects that cut each hit are not part of those two columns.</p>' : ''}</div>`;
 }
 
 // ---------- crowd control (plugin 0.1.18+) ----------
@@ -2595,6 +2818,7 @@ function drawHero(f, u) {
   const rows = view.showZero ? all : all.filter(r => r.dmg);
   const total = rows.reduce((s, r) => s + r.dmg, 0);
   const hits = rows.reduce((s, r) => s + r.hits, 0), crits = rows.reduce((s, r) => s + r.crits, 0), critHits = rows.reduce((s, r) => s + r.critHits, 0);
+  if (view.hmode === 'def' && u.team !== f.myTeam) view.hmode = view.hbuffTab = 'foe';   // defensive buffs are only worked out for our side
   const casts = castTotals(f).get(u.uid) || 0, inBuffs = HERO_BUFFS.some(x => x[0] === view.hmode);   // every skill used, also those that did no damage: same as the fight page
   const procs = rows.reduce((s, r) => s + (r.procs || 0), 0);
   const maxHit = Math.max(0, ...rows.map(r => r.max));
@@ -2616,9 +2840,9 @@ function drawHero(f, u) {
       <td>${r.hits ? fmt(r.dmg / r.hits) : dash}</td><td>${r.casts ? fmt(r.dmg / r.casts) : dash}</td><td>${r.hits ? fmt(r.max) : dash}</td>
       <td>${r.casts == null ? dash : r.casts}</td><td>${r.casts == null ? dash : num1(r.casts / min)}</td><td>${r.procs == null ? dash : r.procs}</td><td>${r.hits}</td><td>${num1(r.hits / min)}</td></tr>`).join('');
   $main.innerHTML = `<div class="meta"><span>Duration <b>${secs(f.dur)}</b></span><span class="muted">Right-click, Esc or Back to return</span>${hidden ? `<button id="zero">${view.showZero ? 'Hide' : 'Show'} ${hidden} skills with no damage</button>` : ''}</div>
-    <div class="tabs">${[['dmg', 'Damage'], ['bd', 'Breakdown'], ['mods', 'DMG modifiers'], ['support', 'Support'], ['build', 'Gear & perks'], [inBuffs ? view.hmode : view.hbuffTab || 'party', 'Buffs']].map(([k, l]) => `<button data-h="${k}" class="${k === (view.hmode || 'dmg') ? 'on' : ''}">${l}</button>`).join('')}${u.team === f.myTeam && !['build', 'foe'].includes(view.hmode) ? ownToggle(f) : ''}</div>
-    ${inBuffs ? `<div class="tabs sub">${HERO_BUFFS.map(([k, l]) => `<button data-h="${k}" class="${k === view.hmode ? 'on' : ''}">${k === 'foe' && u.team !== f.myTeam ? 'Done to your heroes' : l}</button>`).join('')}</div>` : ''}
-    ${view.hmode === 'bd' ? drawBreakdown(f, u) : view.hmode === 'mods' ? drawMods(f, u) : view.hmode === 'support' ? drawSupportHero(f, u) : view.hmode === 'build' ? drawBuild(f, u) : view.hmode === 'foe' ? drawFoe(f, u) : (view.hmode || 'dmg') !== 'dmg' ? buffTable(f, rows, view.hmode, u, r => `${skillIcon(r, f)}<span>${esc(r.name)}</span>`) : `<div class="tscroll"><table><thead><tr><th>Skill</th><th title="Damage dealt">DMG</th><th title="Damage per second">DPS</th><th title="Share of this hero's damage (top row: share of the party)">D%</th>
+    <div class="tabs">${[['dmg', 'Damage'], ['bd', 'Breakdown'], ['mods', 'DMG modifiers'], ['support', 'Support'], ['build', 'Gear & perks'], [inBuffs ? view.hmode : view.hbuffTab || 'party', 'Buffs']].map(([k, l]) => `<button data-h="${k}" class="${k === (view.hmode || 'dmg') ? 'on' : ''}">${l}</button>`).join('')}${u.team === f.myTeam && !['build', 'foe', 'def'].includes(view.hmode) ? ownToggle(f) : ''}</div>
+    ${inBuffs ? `<div class="tabs sub">${HERO_BUFFS.filter(x => x[0] !== 'def' || u.team === f.myTeam).map(([k, l]) => `<button data-h="${k}" class="${k === view.hmode ? 'on' : ''}">${k === 'foe' && u.team !== f.myTeam ? 'Done to your heroes' : l}</button>`).join('')}</div>` : ''}
+    ${view.hmode === 'bd' ? drawBreakdown(f, u) : view.hmode === 'mods' ? drawMods(f, u) : view.hmode === 'support' ? drawSupportHero(f, u) + (u.team === f.myTeam ? `<div class="card"><h3>Kept the team alive</h3>${drawDefenseHero(f, u)}</div>` : '') : view.hmode === 'build' ? drawBuild(f, u) : view.hmode === 'foe' ? drawFoe(f, u) : view.hmode === 'def' && u.team === f.myTeam ? drawDef(f, u) : (view.hmode || 'dmg') !== 'dmg' ? buffTable(f, rows, view.hmode, u, r => `${skillIcon(r, f)}<span>${esc(r.name)}</span>`) : `<div class="tscroll"><table><thead><tr><th>Skill</th><th title="Damage dealt">DMG</th><th title="Damage per second">DPS</th><th title="Share of this hero's damage (top row: share of the party)">D%</th>
     <th title="${CRIT_TIP}">CRIT</th><th title="Average damage per hit">APH</th><th title="Average damage per cast">APC</th><th title="Biggest single hit">MaxH</th>
     <th title="Times the skill was used">Casts</th><th title="Casts per minute">CPM</th><th title="Times a passive, perk, extra hit or gear effect fired on its own">Procs</th><th title="Number of hits">Hits</th><th title="Hits per minute">HPM</th></tr></thead>
     <tbody>${tot}${body}</tbody></table></div>${passNote}${heroStats(f, u)}${damageTypes(f, u)}`}
