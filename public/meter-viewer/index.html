@@ -1109,11 +1109,12 @@ function drawTotalTable(f) {
 // Hero page, under what it added to the damage.
 // What it gave is measured (raw.guards/helps, as on Defensive buffs); what that saved comes from sumDefense.
 // Stats of a damage type that nothing hit the team with are left out: M.DEF did nothing against a physical boss.
+const giverOf = (f, uid) => f.units.get(uid)?.partnerOf && !view.mergePartners ? uid : f.top(uid)?.uid ?? uid;
 function defGiven(f, u) {
   const types = new Set(); for (const h of f.hits) { const t = f.top(h.tgt), b = f.top(h.src); if (t && b && t.team === f.myTeam && b.team !== f.myTeam) types.add(h.flags & 1 ? 'P.' : 'M.'); }
   const used = stat => stat !== 'Shield' && stat !== 'HitDamage' && (!statSide(stat) || types.has(statSide(stat)));
   const best = new Map(), skills = new Map();   // hero -> stat -> { v: all of this hero's effects at one moment, now: what the stat was then }
-  const giver = uid => f.units.get(uid)?.partnerOf && !view.mergePartners ? uid : f.top(uid)?.uid ?? uid;
+  const giver = uid => giverOf(f, uid);
   for (const g of f.raw.guards || []) {
     const r = f.units.get(g[1]); if (!g[2] || !r || r.team !== f.myTeam) continue;
     const sums = new Map();
@@ -1153,6 +1154,15 @@ function drawDefenseHero(f, u) {
   const by = new Map(), B = (skill, from) => { let b = by.get(skill); if (!b) by.set(skill, b = { skill, from, v: 0, lines: [] }); return b; };
   for (const x of E?.src.values() || []) { const b = B(x.skill, x.from); b.v += x.v; b.lines.push(x); }
   for (const skill of G.skills.keys()) B(skill, u.uid);
+  // ATK it took from an enemy whose ATK is fixed did nothing
+  const fixedAtk = new Map();
+  for (const r of f.raw.foes || []) {
+    const e = f.units.get(r[1]), L = e && e.team !== f.myTeam ? lockedStats(f, r[1]) : null; if (!L?.size) continue;
+    for (const hi of r[3]) {
+      const [from, sk, stat, v] = f.raw.harms[hi], skill = aliasSkill(sk); if (!(v < 0) || !/^(Physical|Magical)Attack$/.test(stat) || !L.has(stat) || giverOf(f, from) !== u.uid || view.noArt && isArtifact(skill)) continue;
+      if (!fixedAtk.has(skill)) fixedAtk.set(skill, new Set()); fixedAtk.get(skill).add(e.name || '?'); B(skill, u.uid);
+    }
+  }
   const who = ids => ids.length >= heroes.length ? 'all heroes' : ids.length === heroes.length - 1 && !ids.includes(u.uid) ? 'all other heroes' : ids.map(name).join(', ');
   const same = to => new Set(to.values()).size === 1;
   const rows = [...by.values()].sort((a, b) => b.v - a.v).map(b => {
@@ -1171,17 +1181,20 @@ function drawDefenseHero(f, u) {
       if (x.kind === 'heal') gives.push(`Healing <span class="muted">for ${who([...x.recv])}</span>`);
       if (x.stat === 'DMG of the hit' && !T.has('HitDamage')) gives.push(`Takes part of each hit away <span class="muted">for ${who([...x.recv])}</span>`);
     }
+    if (fixedAtk.has(b.skill)) gives.push(`Enemy ATK: no effect on ${esc([...fixedAtk.get(b.skill)].join(', '))} <span class="muted">(its ATK can't be lowered)</span>`);
     if (!gives.length && !b.lines.length) return '';
     const lines = b.lines.sort((x, y) => y.v - x.v);
     return `<tr data-k="${b.skill ? skillTip(f, f.units.get(b.from), b.skill) : ''}"><td class="src"><div class="cell">${b.skill ? sourceIcon(f, b.skill, b.from) : plainIcon(0, 'HP')}<span>${esc(healName(f, b))}</span></div></td><td class="src">${gives.map(x => `<div>${x}</div>`).join('') || dash}</td>
       <td><b>${b.v ? fmt(b.v) : dash}</b>${lines.length > 1 ? lines.map(x => `<div class="muted">${esc(x.stat)} ${fmt(x.v)}</div>`).join('') : ''}</td></tr>`;
   }).join('');
+  // a fixed amount or a share of max HP doesn't get smaller with the enemy's ATK; told apart from plugin 0.1.33 on
+  const ver = /(\d+)\.(\d+)\.(\d+)/.exec(f.raw.app || ''), oldAtk = ver && +ver[1] * 1e6 + +ver[2] * 1e3 + +ver[3] < 1033 && [...by.values()].some(b => b.lines.some(x => x.stat === 'Enemy ATK'));
   const miss = G.types.size === 1 ? ` The enemy only did ${G.types.has('P.') ? 'physical' : 'magical'} damage, so ${G.types.has('P.') ? 'magical' : 'physical'} defence is left out.` : '';
   return `<p class="muted">Saved for the others: <b>${fmt(E?.others || 0)}</b> (${pct(S.threat && E ? E.others / S.threat * 100 : 0)} of the enemy's damage): ${DEF_PARTS.filter(([k]) => E?.kinds[k] > 0).map(([k, l]) => `${l.toLowerCase()} <b>${fmt(E.kinds[k])}</b>`).join(', ') || 'nothing'} · for itself: <b>${fmt(E?.self || 0)}</b></p>
     <p class="muted"><b>Saved</b> is HP that hero would have lost without ${esc(u.name)}: damage that never happened, damage its shields took, and healing that was needed.${miss}</p>
     <div class="bscroll"><table><thead><tr><th>Hero</th><th title="HP this hero would have lost without ${esc(u.name)}">Saved</th><th class="src" title="Everything ${esc(u.name)} had on this hero at one moment, at its highest. Grey: the hero's whole stat at that moment">Stats from ${esc(u.name)} <span class="muted">(at the highest)</span></th></tr></thead><tbody>${hrows}</tbody></table></div>
     <div class="bscroll" style="margin-top:14px"><table><thead><tr><th class="src">Skill</th><th class="src" title="Measured in the fight, at its highest. A % of DEF gives more to heroes who have more DEF">What it gives</th><th title="HP the team would have lost without it. - : nothing that can be measured in HP (Max HP, Block, Crit Resist, Heal received)">Saved</th></tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="muted">Values are before the game's diminishing returns. Max HP, Block, Crit Resist and Heal received help too, but have no "saved" number of their own.</p>`;
+    <p class="muted">Values are before the game's diminishing returns. Max HP, Block, Crit Resist and Heal received help too, but have no "saved" number of their own.${oldAtk ? " This log is from before plugin 0.1.33: if the enemy has attacks with fixed damage, what lowering its ATK saved is shown too high." : ''}</p>`;
 }
 
 // ---------- damage modifiers (plugin 0.1.24+) ----------
@@ -2663,9 +2676,24 @@ function foeLanes(f, key) {
   }
   return lanes;
 }
+// Stats the game fixes on an enemy (Tersio: ATK, DEF and ATK Spd), so no debuff changes them: the debuff is on it, but the plugin,
+// which skips fixed stats, never logged a value for that stat. Only when that held for the whole fight.
+function lockedStats(f, uid) {
+  if (!f._locked) {
+    f._locked = new Map(); const moved = new Set();
+    for (const r of f.raw.foes || []) {
+      const u = f.units.get(r[1]); if (!u || u.team === f.myTeam) continue;
+      const have = new Set(); for (let j = 0; j < r[4].length; j += 4) have.add(f.raw.foeStats[r[4][j]]);
+      let L = f._locked.get(r[1]); if (!L) f._locked.set(r[1], L = new Set());
+      for (const hi of r[3]) { const st = f.raw.harms[hi][2]; if (have.has(st)) moved.add(r[1] + '|' + st); else L.add(st); }
+    }
+    for (const [id, L] of f._locked) for (const st of L) if (moved.has(id + '|' + st)) L.delete(st);
+  }
+  return f._locked.get(uid) || new Set();
+}
 const strongest = (m, stat, v) => { if (Math.abs(v) > Math.abs(m.get(stat) || 0)) m.set(stat, v); };
 function foeGroups(f, key, lanes, join) {
-  const F1 = phaseBoss(f).foes[key], groups = [], by = new Map(), stats = new Map();
+  const F1 = phaseBoss(f).foes[key], groups = [], by = new Map(), stats = new Map(), locked = new Set([...lanes.keys()].flatMap(uid => [...lockedStats(f, uid)]));
   for (const [lane, l] of lanes) {
     const open = new Map();
     const close = (k, to) => { const [g, from] = open.get(k); if (!g.on.has(lane)) g.on.set(lane, []); g.on.get(lane).push([from, Math.max(from, to)]); open.delete(k); };
@@ -2690,6 +2718,7 @@ function foeGroups(f, key, lanes, join) {
   for (const g of groups) {
     for (const [lane, ivs] of g.on) g.on.set(lane, join(ivs));
     let m = null; for (const k of g.skills) for (const [s, v] of stats.get(`${g.who}|${k}`) || []) strongest(m ||= new Map(), s, v);
+    if (m) { g.locked = new Map([...m].filter(([s]) => locked.has(s))); m = new Map([...m].filter(([s]) => !locked.has(s))); }
     g.stats = m;
     g.dmg = m ? [...m].some(([s, v]) => F1.raises.test(s) && (/Weakness$/.test(s) ? v > 0 : v < 0)) : !f.raw.harms?.length && [...g.skills].some(k => { const x = src.get(`${g.who}|${k}`); return x?.has('DMG taken') || F1.def && x?.has('DEF down'); });
   }
@@ -2754,6 +2783,7 @@ function phaseBuffs(f, uid) {
     if (!o) { groups.push(g); continue; }
     for (const [lane, ivs] of g.on) o.on.set(lane, join([...(o.on.get(lane) || []), ...ivs]));
     o.ivs = join([...o.ivs, ...g.ivs]); o.rows.push(...g.rows); for (const x of g.states) o.states.add(x); for (const x of g.skills) o.skills.add(x); o.dmg ||= g.dmg;
+    if (g.locked) { o.locked ||= new Map(); for (const [k, v] of g.locked) strongest(o.locked, k, v); }
     if (g.stats) { o.stats ||= new Map(); for (const [k, v] of g.stats) strongest(o.stats, k, v); }
   } else for (const r of W.rows) {
     const ivs = join(r.ivs.filter(iv => iv.uid === uid && iv.kind !== 3).map(iv => [iv.from, iv.to])); if (!ivs.length) continue;
@@ -2817,7 +2847,8 @@ function drawPhaseBuffs(f) {
     return `<td class="pbc${c.w.round === sel ? ' on' : ''}" style="background:${color}" data-t="${esc(tip)}">${c.state === 'dead' ? '-' : Math.round(c.part * 100) + '%'}<small>${c.cast != null && c.state !== 'dead' ? `${c.cast < c.w.from ? '−' : '+'}${(Math.abs(c.cast - c.w.from) / 1000).toFixed(1)}s` : '&nbsp;'}</small></td>`;
   };
   // what a debuff does, at its strongest; short: only what raises damage
-  const does = (g, short) => g.does ? g.does : g.stats ? statLines([...g.stats].sort(([a], [b]) => /Weakness$/.test(b) - /Weakness$/.test(a)).filter(([s]) => !short || FO[uid].raises.test(s)).map(([s, v]) => [s, signed(s, v)])).join(short ? ', ' : '\n').replace(/<[^>]+>/g, '') : '';
+  const does1 = (g, short) => g.does ? g.does : g.stats ? statLines([...g.stats].sort(([a], [b]) => /Weakness$/.test(b) - /Weakness$/.test(a)).filter(([s]) => !short || FO[uid].raises.test(s)).map(([s, v]) => [s, signed(s, v)])).join(short ? ', ' : '\n').replace(/<[^>]+>/g, '') : '';
+  const does = (g, short) => [does1(g, short), g.locked?.size && !short ? statLines([...g.locked].map(([s]) => [s, 'no effect, fixed on this boss'])).join('\n').replace(/<[^>]+>/g, '') : ''].filter(Boolean).join('\n');
   const body = rows.map(g => { const live = g.cells.filter(c => c.state !== 'dead'), full = live.filter(c => c.state === 'full').length;
     return `<tr><td><div class="cell">${buffIcon(f, g.r)}<span data-t="${esc(g.name + '\n' + (g.hitOnly ? `${name(g.who)} · seen only on this hero\'s hits` : buffName(f, g.r)) + (does(g) ? '\n' + does(g) : ''))}">${esc(g.name)}<span class="muted" style="display:block;overflow:hidden;text-overflow:ellipsis">${esc(name(g.who))}${does(g, true) ? ' · ' + esc(does(g, true)) : ''}</span></span></div></td>
       <td>${g.share == null ? '<span class="dash">-</span>' : pct(g.share * 100)}</td><td>${full}<span class="muted">/${live.length}</span></td>
