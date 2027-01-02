@@ -57,7 +57,7 @@ export default async function ProposalPage({ params }: { params: Promise<{ key: 
 	if (!target) notFound()
 	const required = store.requiredApprovals()
 	const revisions = store.revisions(key)
-	const line = `Proposal: ${target.key}-r${target.number}`
+	const line = `proposal: ${target.key}-r${target.number}`
 
 	return (
 		<Shell
