@@ -21,7 +21,7 @@ import {
 	needsReview,
 	needsTesting,
 } from "@/lib/balance/status"
-import { NEXT_ENVIRONMENT, type BalanceUser, type TargetView } from "@/lib/balance/types"
+import { NEXT_ENVIRONMENT, type BalanceUser, type Stage, type TargetView } from "@/lib/balance/types"
 import { cn } from "@/lib/utils"
 
 interface PickItem {
@@ -36,6 +36,13 @@ interface PickListProps {
 	items: PickItem[]
 	/** A separate card for each change, instead of one list with lines. */
 	cards?: boolean
+}
+
+/** The stages whose changes can be copied, and what for. Once built, a change can be moved to another branch. */
+const COPY_TO: Partial<Record<Stage, string>> = {
+	approved: "implement",
+	test: "cherry-pick",
+	ready: "cherry-pick",
 }
 
 // A new revision has to be picked again, since it may say something else.
@@ -55,10 +62,8 @@ export default function PickList({ user, label, items, cards }: PickListProps) {
 		.filter(
 			(target) =>
 				needsReview(user, target) ||
-				needsTesting(user, target) ||
-				needsRelease(user, target) ||
-				target.stage === "approved" ||
-				(owner && (target.stage === "review" || target.stage === "test" || NEXT_ENVIRONMENT[target.stage])),
+				COPY_TO[target.stage] ||
+				(owner && (target.stage === "review" || NEXT_ENVIRONMENT[target.stage])),
 		)
 	const chosen = pickable.filter((target) => picked.has(id(target)))
 	const toReview = chosen.filter((target) => needsReview(user, target))
@@ -66,9 +71,9 @@ export default function PickList({ user, label, items, cards }: PickListProps) {
 	const toRelease = chosen.filter((target) => needsRelease(user, target))
 	const inTest = chosen.filter((target) => target.stage === "test")
 	const inReview = chosen.filter((target) => target.stage === "review")
-	const approved = chosen.filter((target) => target.stage === "approved")
 	const stages = new Set(chosen.map((target) => target.stage))
 	const next = stages.size === 1 ? NEXT_ENVIRONMENT[chosen[0].stage] : undefined
+	const copyTo = stages.size === 1 ? COPY_TO[chosen[0].stage] : undefined
 	const all = chosen.length > 0 && chosen.length === pickable.length
 
 	function toggle(target: TargetView) {
@@ -123,9 +128,9 @@ export default function PickList({ user, label, items, cards }: PickListProps) {
 							{toRelease.length > 0 && <ReleaseButton targets={toRelease} />}
 							{owner && inTest.length > 0 && <OverrideButton targets={inTest} />}
 							{owner && inReview.length > 0 && <OverrideButton targets={inReview} />}
-							{approved.length > 0 && (
-								<CopyButton text={implementationText(approved)}>
-									{`Copy ${approved.length} to implement`}
+							{copyTo && (
+								<CopyButton text={implementationText(chosen)}>
+									{`Copy ${chosen.length} to ${copyTo}`}
 								</CopyButton>
 							)}
 							{owner && next && <DeployButton targets={chosen} environment={next} />}
