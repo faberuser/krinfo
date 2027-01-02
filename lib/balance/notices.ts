@@ -277,7 +277,7 @@ export class NoticeWriter {
 				notice.kind === "changes" || notice.kind === "fail"
 					? reason.trim()
 					: notice.kind === "approved"
-						? `${this.text(single, number)}\nLine for the pull request: \`Proposal: ${single.key}-r${number}\``
+						? `${this.text(single, number)}\nLine for the pull request: \`proposal: ${single.key}-r${number}\``
 						: notice.kind === "review" || notice.kind === "test" || notice.kind === "tested"
 							? this.text(single, number)
 							: ""

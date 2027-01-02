@@ -173,7 +173,7 @@ export function implementationText(targets: TargetView[]): string {
 		.map((target) => {
 			const note = target.note ? ` - ${target.note}` : ""
 			const heading = `${target.name}${KIND_SUFFIX[target.kind]} r${target.number}${note}`
-			return `${heading}\n${target.body}\n\nProposal: ${target.key}-r${target.number}`
+			return `${heading}\n${target.body}\n\nproposal: ${target.key}-r${target.number}`
 		})
 		.join("\n\n----\n\n")
 }
