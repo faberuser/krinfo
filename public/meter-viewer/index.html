@@ -1382,7 +1382,7 @@ function drawGear(f, u) {
 const SHEET = [ // [label, physical column, magical column, tooltip]
   ['Crit', 'pcrit', 'mcrit', 'Crit chance before the target\'s Crit Resist, which is taken off it. Above 100% helps against targets that have some'], ['Crit DMG', 'pcdmg', 'mcdmg'], ['Penetration', 'ppierce', 'mpierce', 'How much of the target\'s DEF its hits ignore, after the game\'s diminishing returns (at most 90%). Not the points on gear: 450 points give 45%, 1,000 give 67.5%, 2,000 give 81.8%. Hits that ignore DEF don\'t use it'],
   ['DMG dealt', 'pdmg', 'mdmg'], ['Skill DMG', 'skilldmg', 'skilldmg'], ['Ignore DEF DMG', 'pidef', 'midef', 'Damage of hits that ignore DEF. 100% is normal, without any bonus'],
-  ['DoT DMG', 'pdot', 'mdot'], ['P.DEF', 'pdef', 'pdef'], ['M.DEF', 'mdef', 'mdef'], ['Max HP', 'maxhp', 'maxhp']];
+  ['DoT DMG', 'pdot', 'mdot'], ['P.DEF', 'pdef', 'pdef'], ['M.DEF', 'mdef', 'mdef'], ['Max HP', 'maxhp', 'maxhp'], ['ATK Spd', 'aspd', 'aspd', 'The points, and the real speed after the game\'s limit. Over the whole fight: the ATK Spd tab on the fight page']];
 // in 1/1000, though the game doesn't call them percentages (sheetPct)
 const PER_1000 = new Set(['skilldmg', 'pcrit', 'mcrit', 'ppierce', 'mpierce', 'pidef', 'midef']);
 function heroStats(f, u) {
@@ -1394,7 +1394,7 @@ function heroStats(f, u) {
   const avg = atks.reduce((a, b) => a + b, 0) / atks.length, peak = maxOf(atks), low = minOf(atks);
   const n = x => Math.round(x).toLocaleString('en-US');
   const cols = f.raw.sheetCols || [], pctOf = f.raw.sheetPct || [], sh = u.sheet || [];
-  const val = c => { const i = cols.indexOf(c); if (i < 0 || sh[i] == null) return null; return (pctOf[i] || PER_1000.has(c)) ? `${+(sh[i] / 10).toFixed(1)}%` : n(sh[i]); };
+  const val = c => { const i = cols.indexOf(c); if (i < 0 || sh[i] == null) return null; if (c === 'aspd') return spdText(spdRaw(sh[i]) ?? sh[i], sh[i], true).replace(/<\/?b>/g, ''); return (pctOf[i] || PER_1000.has(c)) ? `${+(sh[i] / 10).toFixed(1)}%` : n(sh[i]); };
   const rows = sh.length ? SHEET.map(([l, p, q, tip]) => { const x = val(m ? q : p); return x == null ? '' : `<div class="st"${tip ? ` title="${esc(tip)}"` : ''}><span class="muted">${l}</span><b>${x}</b></div>`; }).join('') : '';
   // ATK over the fight, as a small line
   const W = 600, H = 60, t0 = f.t0, span = Math.max(1, f.tEnd - f.t0), lo = low * 0.98, hi = Math.max(peak * 1.02, lo + 1);
@@ -1769,15 +1769,16 @@ function drawFight(f) {
   const b = f.boss;
   const bossLine = b ? `<span>Target <b>${esc(b.name || '?')}</b> · max HP <b>${fmt(b.maxHp)}</b> · damage taken <b>${fmt(f.taken[b.uid] || 0)}</b></span>` : '';
   $main.innerHTML = `<div class="meta"><span>Duration <b>${secs(f.dur)}</b></span>${f.file !== LIVE_NAME && f.raw.result ? `<span>Result <b>${RESULTS[f.raw.result[0]][0]}</b></span>` : ''}<span>Dungeon <b>${esc(f.raw.chapter)}-${esc(f.raw.dungeon)}</b> difficulty <b>${esc(f.raw.difficulty)}</b></span>${bossLine}<span>${esc(f.raw.date)}</span></div>
-    <div class="tabs">${[['dealt', 'Damage dealt'], ...(phaseData(f) ? [['phases', 'Phases']] : []), [inSup ? mode : view.supTab || 'support', 'Support'], ['amps', 'Boss amps'], ['cc', 'CC'], [inBuffs ? mode : view.buffTab || 'party', 'Buffs'], ['taken', 'Damage taken'], ['enemy', 'Enemy damage']].map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}
+    <div class="tabs">${[['dealt', 'Damage dealt'], ...(phaseData(f) ? [['phases', 'Phases']] : []), [inSup ? mode : view.supTab || 'support', 'Support'], ['aspd', 'ATK Spd'], ['amps', 'Boss amps'], ['cc', 'CC'], [inBuffs ? mode : view.buffTab || 'party', 'Buffs'], ['taken', 'Damage taken'], ['enemy', 'Enemy damage']].map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}
       ${ownTg}${f.raw.units.some(u => u.partnerOf) ? `<button id="mergeP" class="${ownTg ? '' : 'push'}" title="Partner summons like Seves: their own row, or counted for their owner">${view.mergePartners ? 'Partners in owner' : 'Partners on own row'}</button>` : ''}</div>
     ${inSup ? `<div class="tabs sub">${FIGHT_SUPPORT.map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
     ${inBuffs ? `<div class="tabs sub">${FIGHT_BUFFS.map(([k, l]) => `<button data-m="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
-    ${mode === 'phases' ? drawPhases(f) + drawPhaseBuffs(f) : mode === 'amps' ? drawAmps(f) : mode === 'cc' ? drawCc(f) : mode === 'who' ? drawWho(f) : mode === 'foe' ? drawFoe(f) : mode === 'def' ? drawDef(f) : mode === 'support' ? drawSupportTable(f) : mode === 'sdef' ? drawDefenseTable(f) : mode === 'stot' ? drawTotalTable(f) : buffMode ? buffTable(f, rows, mode, null, r => `${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span>`) : `<div class="tscroll"><table><thead><tr><th>${mode === 'taken' ? 'Unit' : 'Hero'}</th><th title="Damage">DMG</th><th title="Damage per second">DPS</th><th title="Share of the total">D%</th>${passCol ? `<th title="${esc(PASS_TIP)}. ${view.ownDmg ? 'Left out of the other columns' : 'Part of DMG'}. The % is of all the hero's damage">Passed on</th>` : ''}
+    ${mode === 'phases' ? drawPhases(f) + drawPhaseBuffs(f) : mode === 'aspd' ? drawSpeed(f) : mode === 'amps' ? drawAmps(f) : mode === 'cc' ? drawCc(f) : mode === 'who' ? drawWho(f) : mode === 'foe' ? drawFoe(f) : mode === 'def' ? drawDef(f) : mode === 'support' ? drawSupportTable(f) : mode === 'sdef' ? drawDefenseTable(f) : mode === 'stot' ? drawTotalTable(f) : buffMode ? buffTable(f, rows, mode, null, r => `${heroIcon(r.u)}<span>${esc(r.u.name || 'Unit ' + r.u.uid)}</span>`) : `<div class="tscroll"><table><thead><tr><th>${mode === 'taken' ? 'Unit' : 'Hero'}</th><th title="Damage">DMG</th><th title="Damage per second">DPS</th><th title="Share of the total">D%</th>${passCol ? `<th title="${esc(PASS_TIP)}. ${view.ownDmg ? 'Left out of the other columns' : 'Part of DMG'}. The % is of all the hero's damage">Passed on</th>` : ''}
     <th title="${CRIT_TIP}">CRIT</th><th title="Biggest single hit">MaxH</th><th title="Skills used">Casts</th><th>Hits</th></tr></thead><tbody>${body}</tbody></table></div>`}
     ${mode === 'dealt' ? `<div class="card"><h3 class="hrow">DPS over time <span class="muted">(each point: average DPS over the last ${(view.dpsWin || 10000) / 1000} s)</span><span class="sp"></span>${pick('dpsWin', 10000, [[1000, '1 s'], [3000, '3 s'], [5000, '5 s'], [10000, '10 s']], 'Window')}</h3>${dpsChart(f, rows.slice(0, 8))}</div>` : ''}`;
   $main.querySelectorAll('.tabs button[data-m]').forEach(bt => bt.onclick = () => { view.mode = bt.dataset.m; if (FIGHT_BUFFS.some(x => x[0] === view.mode)) view.buffTab = view.mode; if (FIGHT_SUPPORT.some(x => x[0] === view.mode)) view.supTab = view.mode; draw(); });
   wireOwn();
+  if (mode === 'aspd') wireSpeed(f);
   if (mode === 'amps') wireAmps(f);
   if (mode === 'cc') wireCc(f);
   if (mode === 'who') wireWho(f);
@@ -2372,6 +2373,139 @@ function drawDef(f, only) {
     ${D.rec ? '<p class="muted">Amounts are before the game\'s diminishing returns; the P/M.DMG taken columns include them. Shields, dodge, block and effects that cut each hit are not part of those two columns.</p>' : ''}</div>`;
 }
 
+// ---------- ATK Spd (per hit: plugin 0.1.22+; twice a second, and who gives it: 0.1.34+) ----------
+// 1000 = 100%. It shortens the time between auto attacks and the time a skill takes to play; cooldowns don't change with it
+// (SkillController.UpdateBaseAttack, UpdateUsingDurationalSkill). What buffs give goes through diminishing returns (StatAttenuationTable):
+// above 1600 half of it counts, above 2400 less and less (3000 gives 2180, 4000 gives 2322), and it never gets past 2500.
+const SPD = { half: 1600, full: 2400, max: 2500 };
+const spdCut = x => x > SPD.full ? SPD.max - SPD.max * 1e6 / (x * x - 733 * x + 1e6) : x > SPD.half ? x / 2 + 800 : x;
+// back from the value in the fight to the one before diminishing returns (older logs only have the first)
+const spdRaw = v => v <= SPD.half ? v : v <= 2000 ? (v - 800) * 2 : v >= SPD.max - 1 ? null : (733 + Math.sqrt(733 * 733 - 4 * (1e6 - SPD.max * 1e6 / (SPD.max - v)))) / 2;
+// as the game's stat screen writes it: the points, then the real speed after diminishing returns in % (1,800 points are 170%)
+const spdNum = v => Math.round(v).toLocaleString('en-US');
+const spdText = (raw, real, about) => `<b>${about && raw > SPD.half ? '~' : ''}${spdNum(raw)}</b> <span class="muted">(${+(real / 10).toFixed(1)}%)</span>`;
+// A buff is a share of the hero's ATK Spd from gear (ModAttackSpeedR): "200 ATK Spd" gives 200 points to a hero with 1,000 and 438 to one with 2,190.
+// May's S3 turns into another skill after 20 uses, and its buff stays the same one.
+const SPD_SAME = { 9014: 9010 };
+const spdShare = (v, base) => { const x = v / base * 1000, k = Math.round(x / 5) * 5; return Math.abs(x - k) <= 1 ? k : Math.round(x); };
+function isAutoHit(f, h, memo) {
+  if (h.pass || (h.flags & F.dot)) return false;
+  const k = h.src + ':' + h.skill; let a = memo.get(k);
+  if (a === undefined) { const u = f.units.get(h.src); memo.set(k, a = slotOf(u, h.skill) === 'A' || /^Auto attack/.test(skillName(f, h.skill, u))); }
+  return a;
+}
+function speedData(f) {
+  if (f._spd?.merged === !!view.mergePartners) return f._spd;
+  const rec = Array.isArray(f.raw.speeds) && f.raw.speeds.length > 0, col = (f.raw.sheetCols || []).indexOf('aspd'), by = new Map(), heroes = [], gives = new Map(), memo = new Map();
+  const giver = uid => f.units.get(uid)?.partnerOf ? uid : f.top(uid)?.uid ?? uid;
+  if (rec) for (const s of f.raw.speeds) { if (!by.has(s[1])) by.set(s[1], []); by.get(s[1]).push({ ms: s[0], alive: !!s[2], now: s[3], raw: s[4], alone: s[5], parts: s[6] }); }
+  else if (col >= 0) for (const [uid, rows] of Object.entries(f.raw.sheets || {})) {
+    const out = []; for (const x of rows) if (x[col + 1] > 0 && out.at(-1)?.now !== x[col + 1]) out.push({ ms: x[0], alive: true, now: x[col + 1], raw: null, alone: null, parts: [] });
+    if (out.length) by.set(+uid, out);
+  }
+  for (const [uid, rows] of by) {
+    const u = f.units.get(uid); if (!u || u.team !== f.myTeam || u.summoner && !u.partnerOf) continue;
+    const base = col >= 0 && u.base?.[col] > 0 ? u.base[col] : null, gear = base ? spdCut(base) : null;
+    const h = { u, rows, base, gear, ms: 0, sum: 0, aloneSum: 0, min: Infinity, max: 0, maxMs: 0, maxRaw: 0, minRaw: Infinity, rawSum: 0, dmg: 0, auto: 0, gain: 0, team: 0 };
+    rows.forEach((x, i) => {
+      if (!x.alive || !x.now) return;
+      const ms = Math.max(0, (i + 1 < rows.length ? rows[i + 1].ms : Math.max(f.tEnd, x.ms)) - x.ms);
+      if (x.raw == null) x.raw = spdRaw(x.now) ?? 2e4;
+      h.ms += ms; h.sum += x.now * ms; h.aloneSum += (x.alone ?? x.now) * ms; if (x.raw < h.minRaw) { h.minRaw = x.raw; h.min = x.now; } if (x.raw > h.maxRaw) { h.maxRaw = x.raw; h.max = x.now; h.maxMs = x.ms; } h.rawSum += x.raw * ms;
+      const seen = new Map();
+      for (const pi of x.parts) {
+        const [from, sk, amount] = f.raw.speedParts[pi], who = giver(from), skill = SPD_SAME[sk] || aliasSkill(sk), key = `${who}|${skill}|${amount < 0 ? '-' : '+'}`;
+        let g = gives.get(key); if (!g) gives.set(key, g = { key, who, skill, from, neg: amount < 0, foe: f.units.get(from)?.team !== f.myTeam, per: new Map(), first: Infinity, dmg: 0 });
+        seen.set(g, (seen.get(g) || 0) + amount);
+      }
+      x.by = seen;
+      for (const [g, v] of seen) { const o = g.per.get(uid) || { ms: 0, top: 0, shares: new Set(), points: new Set() }; o.ms += ms; g.per.set(uid, o); o.top = Math.max(o.top, Math.abs(v)); o.points.add(Math.abs(v)); if (base) o.shares.add(spdShare(Math.abs(v), base)); g.first = Math.min(g.first, x.ms); }
+    });
+    if (!h.ms) continue;
+    h.avg = h.sum / h.ms; h.raw = h.rawSum / h.ms; h.alone = h.aloneSum / h.ms; heroes.push(h);
+  }
+  for (const g of gives.values()) {
+    const all = k => [...new Set([...g.per.values()].flatMap(o => [...o[k]]))].sort((a, b) => a - b), shares = all('shares'), points = all('points');
+    // the same points on heroes with different gear: a flat amount (ModAttackSpeed), not a share
+    g.flat = !shares.length || g.per.size > 1 && points.length < shares.length; g.vals = g.flat ? points : shares;
+    g.stacks = g.vals.length > 1 && g.vals.every(v => v % g.vals[0] === 0) ? g.vals.at(-1) / g.vals[0] : 0;
+  }
+  // auto attacks come as often as ATK Spd allows, so at speed v a share (v - w) / v of their damage is there because it is v and not w
+  const at = new Map(heroes.map(h => [h.u.uid, { h, i: 0 }]));
+  for (const x of f.hits) {
+    const t = f.top(x.src); if (!t) continue;
+    const own = at.get(t.uid); if (own && !x.pass) own.h.dmg += x.dmg;
+    const a = at.get(x.src); if (!a || !isAutoHit(f, x, memo)) continue;
+    const rows = a.h.rows; while (a.i + 1 < rows.length && rows[a.i + 1].ms <= x.ms) a.i++;
+    const r = rows[a.i]; if (!r.alive || !r.now) { a.h.auto += x.dmg; continue; }
+    a.h.auto += x.dmg;
+    if (a.h.gear) a.h.gain += x.dmg * (r.now - a.h.gear) / r.now;
+    if (r.alone != null && r.alone < r.now) {
+      const team = x.dmg * (r.now - r.alone) / r.now, mine = [...r.by].filter(([g]) => !g.foe && !g.neg && g.who !== a.h.u.uid), sum = mine.reduce((s, [, v]) => s + v, 0);
+      a.h.team += team; if (sum > 0) for (const [g, v] of mine) g.dmg += team * v / sum;
+    }
+  }
+  heroes.sort((a, b) => b.dmg - a.dmg);
+  return f._spd = { merged: !!view.mergePartners, rec, heroes, gives: [...gives.values()].sort((a, b) => b.dmg - a.dmg || a.first - b.first) };
+}
+function drawSpeed(f) {
+  const D = speedData(f), dash = '<span class="dash">-</span>', name = uid => f.units.get(uid)?.name || 'Unknown';
+  if (!D.heroes.length) return `<p class="muted">${f.file === LIVE_NAME ? 'ATK Spd shows while the fight runs from plugin 0.1.34 on.' : 'ATK Spd is recorded from plugin 0.1.22 on. Update the plugin (Setup > Update) and do a fight.'}</p>`;
+  const share = (v, all) => v > 0 && all > 0 ? `${fmt(v)} <span class="muted">${pct(v / all * 100)}</span>` : dash;
+  const body = D.heroes.map(h => `<tr class="r" data-uid="${h.u.uid}"><td><div class="cell"><i class="swatch" style="background:${colorOf(f, h.u.uid)}"></i>${heroIcon(h.u)}<span>${esc(h.u.name || '?')}</span></div></td>
+    <td>${h.gear ? spdText(h.base, h.gear) : dash}</td><td>${spdText(h.raw, h.avg, !D.rec)}</td><td>${spdText(h.maxRaw, h.max, !D.rec)} <span class="muted">at ${secs(h.maxMs - f.t0)}</span></td><td>${spdText(h.minRaw, h.min, !D.rec)}</td>
+    ${D.rec ? `<td>${h.avg - h.alone >= 0.5 ? `+${+((h.avg - h.alone) / 10).toFixed(1)}%` : dash}</td>` : ''}
+    <td>${share(h.auto, h.dmg)}</td><td>${h.gear ? share(h.gain, h.dmg) : dash}</td>${D.rec ? `<td>${share(h.team, h.dmg)}</td>` : ''}</tr>`).join('');
+  const scope = view.spScope ?? 0, rows = D.gives.filter(g => scope === 2 ? g.neg : !g.neg && !g.foe && ([...g.per.keys()].some(x => x !== g.who) ? scope === 0 : scope === 1));
+  const all = D.heroes.length;
+  // the most points each hero got from it, by size: heroes with more ATK Spd on their gear get more
+  const got = (g, sign) => { const l = [...g.per].sort((a, b) => a[1].top - b[1].top), one = ([uid, o]) => `${sign}${spdNum(o.top)} <span class="muted">${esc(name(uid))}</span>`;
+    return l.length < 3 ? l.map(x => `<div>${one(x)}</div>`).join('') : `<div title="${esc(l.map(([uid, o]) => `${name(uid)} ${sign}${spdNum(o.top)}`).join(', '))}">${one(l[0])}<br>to ${one(l.at(-1))}</div>`; };
+  const givers = rows.map(g => {
+    const b = f.buffs.find(x => x.skill === g.skill && x.from === g.from) || { state: '', from: g.from, skill: g.skill, icon: null, positive: !g.neg }, sign = g.neg ? '−' : '+', d = realText(f.raw.descs?.[g.skill]);
+    const up = [...g.per.values()].reduce((s, o) => s + o.ms, 0) / g.per.size;
+    return `<tr><td class="src"><div class="cell">${buffIcon(f, { b })}<span>${esc(srcName(f, g.skill, g.from) || stateLabel(String(b.state)))}</span></div>${d ? `<div class="muted" style="margin-top:4px;max-width:620px">${gameText(d)}</div>` : ''}</td><td class="src" style="min-width:110px">${esc(name(g.who))}</td>
+      <td><b>${sign}${spdNum(g.vals[0])}${g.vals.length > 1 ? ` to ${spdNum(g.vals.at(-1))}` : ''}</b>${g.stacks ? `<div class="muted">${spdNum(g.vals[0])} each, up to ${g.stacks} at once</div>` : g.vals.length > 1 ? '<div class="muted">changes in the fight</div>' : ''}</td>
+      <td class="src" style="min-width:150px">${got(g, sign)}</td>
+      <td class="src" style="min-width:110px">${g.per.size >= all && all > 1 ? 'all heroes' : esc([...g.per.keys()].map(name).join(', '))}</td><td>${pct(Math.min(100, up / f.dur * 100))}</td><td>${secs(Math.max(0, g.first - f.t0))}</td>${scope === 0 ? `<td>${g.dmg > 0 ? fmt(g.dmg) : dash}</td>` : ''}</tr>`;
+  }).join('');
+  const e = D.rec && [...D.heroes].filter(h => h.base && h.maxRaw > h.base).sort((a, b) => b.maxRaw - a.maxRaw)[0];
+  const ex = e ? ` Example from this fight: ${esc(e.u.name)} has ${spdNum(e.base)} from gear. At ${secs(e.maxMs - f.t0)} buffs, passives and perks added ${+((e.maxRaw / e.base - 1) * 100).toFixed(1)}% of that: ${spdNum(e.maxRaw)} points, a real speed of ${+(e.max / 10).toFixed(1)}%.` : '';
+  return `<div class="tscroll"><table><thead><tr><th>Hero</th><th title="Its ATK Spd from gear and its own stats, before any buff, passive or perk of the fight, as on the game's stat screen">From gear</th><th title="Average over the time it was alive">Average</th><th>Highest</th><th>Lowest</th>
+      ${D.rec ? '<th title="How much of the average came from teammates, after the game\'s diminishing returns">From teammates</th>' : ''}
+      <th title="Damage of its auto attacks, and the share of its own damage">Auto attacks</th><th title="Estimate: the auto attack damage it would not have done at its ATK Spd from gear">DMG from ATK Spd</th>${D.rec ? '<th title="Estimate: the part of it that is there because of teammates">Thanks to teammates</th>' : ''}</tr></thead><tbody>${body}</tbody></table></div>
+    <p class="muted"><b>How to read it:</b> the same as the game's stat screen, points first and then the real speed: <b>1,500 (150%)</b>, <b>1,800 (170%)</b>, <b>3,000 (218%)</b>. Up to 1,600 points, 10 points are 1%. Above that the game counts half, above 2,400 less and less, and the real speed never gets past 250%.${ex}</p>
+    <p class="muted"><b>DMG from ATK Spd is an estimate.</b> It counts auto attacks only: twice the speed is twice the auto attacks. ATK Spd does not shorten cooldowns, but it makes skills play faster and brings mana faster, and that part can't be measured here. Battles run in steps of 0.1 s, so a small change can also do nothing for one hero. The shares are of the hero's own damage, without what a boss mechanic passes on.</p>
+    <div class="card"><h3>ATK Spd over time <span class="muted">(the real speed; hover for values; the dashed line, 250%, is the most the game allows)</span></h3>${speedChart(f, D)}</div>
+    ${D.rec ? `<div class="card"><h3 class="hrow">Who gives ATK Spd<span class="sp"></span>${pick('spScope', 0, [[0, 'To teammates'], [1, 'Self only'], [2, 'Slows']], 'Show')}</h3>${rows.length ? `<div class="bscroll"><table><thead><tr><th>Effect</th><th class="src">From</th><th title="As the game's skill texts count it: 200 = 20% of the hero's ATK Spd from gear">ATK Spd</th><th class="src" title="The most points a hero got from it, before the game's limit">Points gained</th><th class="src">To</th><th title="Share of the fight it was up, average of the heroes that had it">Uptime</th><th>First at</th>${scope === 0 ? '<th title="Estimate: the auto attack damage teammates did because of it. Where several effects help, it is split by their size">DMG added</th>' : ''}</tr></thead><tbody>${givers}</tbody></table></div><p class="muted">A buff gives a share of each hero's own ATK Spd from gear: <b>200</b> is 20% of it, so 200 points for a hero with 1,000 and 400 for one with 2,000. The grey text is the game's own and can leave out what perks or a unique weapon add to the skill; the numbers are from the fight.</p>` : `<p class="muted">${scope === 2 ? 'Nothing slowed the heroes\' ATK Spd' : scope === 1 ? 'No hero raised only its own ATK Spd' : 'No hero gave teammates ATK Spd'} in this fight.</p>`}</div>`
+      : '<p class="note">This log has each hero\'s ATK Spd, but not who gave it. Plugin 0.1.34 and later record that: Setup > Update, then do a fight.</p>'}`;
+}
+const SPD_CHART = { W: 1000, H: 220, pad: 44 };
+function speedChart(f, D) {
+  const { W, H, pad } = SPD_CHART, live = D.heroes.flatMap(h => h.rows.filter(r => r.alive && r.now).map(r => r.now)), hi = 2550, lo = Math.min(1000, minOf(live)) - 50;
+  const x = t => (pad + (W - pad - 10) * (t - f.t0) / f.dur).toFixed(1), y = v => (H - 18 - (H - 30) * (v - lo) / (hi - lo)).toFixed(1);
+  const grid = [1000, 1500, 2000, 2500].filter(v => v >= lo && v <= hi).map(v => `<text x="2" y="${+y(v) + 3}">${v / 10}%</text><line x1="${pad}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 2500 ? '#888' : '#2c2d35'}"${v === 2500 ? ' stroke-dasharray="6 4"' : ''}/>`).join('');
+  const xt = Array.from({ length: 6 }, (_, i) => f.t0 + f.dur * i / 5).map(t => `<text x="${Math.min(x(t) - 10, W - 40)}" y="${H - 3}">${secs(t - f.t0)}</text>`).join('');
+  const lines = D.heroes.map(h => {
+    let d = '', on = false;
+    for (const r of h.rows) { if (!r.alive || !r.now) { if (on) d += ` H${x(r.ms)}`; on = false; continue; } d += on ? ` H${x(r.ms)} V${y(r.now)}` : ` M${x(r.ms)},${y(r.now)}`; on = true; }
+    return `<path d="${d}${on ? ` H${x(f.tEnd)}` : ''}" fill="none" stroke="${colorOf(f, h.u.uid)}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+  }).join('');
+  return `<div class="ampwrap" style="position:relative"><svg class="ampsvg" id="spdSvg" viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none" style="height:${H}px">${grid}${xt}${lines}<line class="ampx" x1="0" x2="0" y1="0" y2="${H - 16}" stroke="#888" stroke-dasharray="3 3" visibility="hidden"/></svg><div class="amptip" hidden></div></div>
+    <div class="legend">${D.heroes.map(h => `<span><i style="background:${colorOf(f, h.u.uid)}"></i>${esc(h.u.name)}</span>`).join('')}</div>`;
+}
+function wireSpeed(f) {
+  const svg = document.getElementById('spdSvg'); if (!svg) return;
+  const D = speedData(f), { W, pad } = SPD_CHART, tip = svg.parentNode.querySelector('.amptip'), xl = svg.querySelector('.ampx');
+  svg.onmousemove = ev => {
+    const b = svg.getBoundingClientRect(), fx = (ev.clientX - b.left) / b.width * W, t = Math.min(f.tEnd, Math.max(f.t0, f.t0 + (fx - pad) / (W - pad - 10) * f.dur));
+    xl.setAttribute('x1', fx); xl.setAttribute('x2', fx); xl.setAttribute('visibility', 'visible');
+    tip.hidden = false; tip.style.left = Math.min(b.width - 210, ev.clientX - b.left + 12) + 'px';
+    tip.innerHTML = `<b>${secs(t - f.t0)}</b>` + D.heroes.map(h => { let r = null; for (const q of h.rows) { if (q.ms <= t) r = q; else break; } return `<div><i style="background:${colorOf(f, h.u.uid)}"></i>${esc(h.u.name)} ${!r ? '-' : !r.alive ? 'dead' : spdText(r.raw, r.now, !D.rec)}</div>`; }).join('');
+  };
+  svg.onmouseleave = () => { tip.hidden = true; xl.setAttribute('visibility', 'hidden'); };
+}
+
 // ---------- crowd control (plugin 0.1.18+) ----------
 // Every CC attempt: [ms, src, tgt, skill, state, power, base, final, result, gold, gnew, gmax, boost].
 // final = base x (1 + the TARGET's CC-time modifiers) + added ms: CC duration boosters (Kirze, Lorraine, Sonia...)
@@ -2514,7 +2648,7 @@ function wireCc(f) {
   $main.querySelectorAll('tr.ccr').forEach(tr => tr.onclick = () => { view.ccUid = view.ccUid === +tr.dataset.uid ? null : +tr.dataset.uid; draw(); });
 }
 
-// ---------- damage by phase (Velkazar, Xanadus) ----------
+// ---------- damage by phase (Velkazar and the three world bosses) ----------
 // A Velkazar fight goes in rounds. He calls four caskets (skill 880161, lasting up to 20 s). When they are broken his CC gauge is empty and he
 // is groggy (880170), and four groggy caskets take their place (880175) for about 8 s. After that he is alone until the next caskets.
 // The times come from his own casts; without those, from the first hit on each set of caskets.
@@ -2532,6 +2666,21 @@ const XANA_PHASES = [
   { k: 'rest', label: 'Rest of the fight', color: '#8b8d98', tip: 'The stones are closed: hits on them do nothing to Xanadus' },
 ];
 const NIGHT_MS = 14800;
+// Mountain Fortress and Protianus are knocked down when their CC gauge breaks (their own skills 550180 and 550280): for 10 s their DEF is about 0
+// and they take far more damage. The logs agree: damage jumps at the cast and drops back 10 s later in all 22 knockdowns.
+const KD_MS = 10000;
+const kdPhases = (name, more) => [
+  { k: 'kd', label: 'Knocked down', color: '#e0874a', tip: `From the CC gauge break, for 10 s. In this time ${name} has about 0 DEF and takes ${more}` },
+  { k: 'rest', label: 'Rest of the fight', color: '#8b8d98', tip: `${name} is up, including the start of the fight` },
+];
+function kdBoss(name, id, skill, more, extra) {
+  const phases = kdPhases(name, more);
+  return { name, phases, hot: 0, rest: 1, spans: (f, b) => kdSpans(f, b, skill), addPhase: {}, share: {},
+    note: `A round starts when ${name}'s CC gauge breaks and lasts until the next break. Each knockdown lasts 10 s.`,
+    mark: 'the knockdown', phase: 'the knockdown', phasesText: 'knockdowns', title: `up while ${name} was knocked down?`, short: 'Knockdown DMG', none: 'no knockdown', noneWhile: 'no knockdown while it was on',
+    legend: `<span style="color:${phases[0].color}">knockdowns</span>`,
+    foes: { boss: { name, ids: [id], raises: /Weakness$|^(Physical|Magical)?(DefensePower|Toughness|CriticalDodgeChance)$/, note: `While knocked down, ${name} has about 0 DEF, so lowering it further adds next to nothing. Debuffs that raise the damage it takes do count.` } }, ...extra };
+}
 const PHASE_BOSS = {
   8801: { name: 'Velkazar', phases: VELK_PHASES, hot: 1, rest: 2, spans: velkSpans, addPhase: CASKET_PHASE, share: CASKET_SHARE,
     passed: 'Passed on by caskets', adds: 'On the caskets', addsTip: 'Hits on the caskets themselves',
@@ -2554,6 +2703,8 @@ const PHASE_BOSS = {
       stones: { name: 'Abyssal Stones', the: 'the Abyssal Stones', ids: [55031, 55032], one: 'stones', all: 'the two stones', def: true, raises: /Weakness$|^(Physical|Magical)?(DefensePower|Toughness|Defense|CriticalDodgeChance)$/, note: 'Debuffs on the stones raise the stone hits, and with that the share that is passed on to Xanadus. They count on top of the debuffs on Xanadus.' },
     } },
 };
+PHASE_BOSS[5501] = kdBoss('Mountain Fortress', 5501, 550180, '+350% M.DMG and +90% DMG');
+PHASE_BOSS[5502] = kdBoss('Protianus', 5502, 550280, '+120% P.DMG and +30% DMG', { addIds: [55021], adds: 'On the dryads', addsTip: 'Hits on the Ghost Dryads' });
 const phaseBoss = f => PHASE_BOSS[f.boss?.creature];
 function phaseData(f) {
   if (f._phases !== undefined) return f._phases;
@@ -2571,6 +2722,19 @@ function xanaSpans(f, b) {
     if (t > at) spans.push({ p: 1, from: at, to: t, round });
     round++;
     at = Math.min(closes.find(c => c > t && c <= t + 20000) ?? t + NIGHT_MS, opens[i + 1] ?? Infinity, f.tEnd);
+    spans.push({ p: 0, from: t, to: at, round });
+  });
+  if (f.tEnd > at) spans.push({ p: 1, from: at, to: f.tEnd, round });
+  return { spans, rounds: round };
+}
+function kdSpans(f, b, skill) {
+  const downs = [...new Set(f.casts.filter(c => c.uid === b.uid && c.skill === skill).map(c => c.ms))].sort((x, y) => x - y).filter(t => t < f.tEnd);
+  if (!downs.length) return null;
+  const spans = []; let at = f.t0, round = 0;
+  downs.forEach((t, i) => {
+    if (t > at) spans.push({ p: 1, from: at, to: t, round });
+    round++;
+    at = Math.min(t + KD_MS, downs[i + 1] ?? Infinity, f.tEnd);
     spans.push({ p: 0, from: t, to: at, round });
   });
   if (f.tEnd > at) spans.push({ p: 1, from: at, to: f.tEnd, round });
@@ -2634,7 +2798,7 @@ function drawPhases(f) {
   const name = p => `<span title="${esc(p.tip)}">${p.label}</span>`;
   const phases = PHASES.map((p, i) => { const t = tot[i]; return `<tr><td><span class="bar" style="width:${t.dmg / top * 100}%;background:${p.color}"></span><div class="cell">${name(p)}</div></td>
     <td>${t.ms ? sec(t.ms) : dash}</td><td>${t.dmg ? fmt(t.dmg) : dash}</td><td>${pct(t.dmg / all * 100)}</td><td>${t.ms && t.dmg ? fmt(t.dmg / t.ms * 1000) : dash}</td>
-    <td>${val(t.passed, t.dmg)}</td><td>${val(t.direct, t.dmg)}</td><td>${val(t.casket, t.dmg)}</td></tr>`; }).join('');
+    ${T.passed ? `<td>${val(t.passed, t.dmg)}</td>` : ''}${T.adds ? `<td>${val(t.direct, t.dmg)}</td><td>${val(t.casket, t.dmg)}</td>` : ''}</tr>`; }).join('');
   const hs = D.heroes.map(h => { const v = PHASES.map((_, p) => sum(r => h.by[r][p])); return { u: h.u, v, dmg: v.reduce((a, b) => a + b, 0) }; }).filter(h => h.dmg).sort((a, b) => b.dmg - a.dmg);
   const heroes = hs.map(h => `<tr class="r" data-uid="${h.u.uid}"><td><span class="bar" style="width:${h.dmg / hs[0].dmg * 100}%;background:${colorOf(f, h.u.uid)}"></span><div class="cell">${heroIcon(h.u)}<span>${esc(h.u.name || '?')}</span></div></td>
     ${h.v.map((v, p) => `<td title="Share of the team's damage in this phase">${val(v, tot[p].dmg || 1)}</td>`).join('')}<td>${fmt(h.dmg)}</td></tr>`).join('');
@@ -2642,14 +2806,14 @@ function drawPhases(f) {
     return `<tr class="${r && r === sel ? 'on' : ''}"><td>${r ? `Round ${r}` : 'Start'} <span class="muted">${secs(t.from - f.t0)}</span></td>${c.map(x => `<td>${x.ms || x.dmg ? `${x.dmg ? fmt(x.dmg) : dash} <span class="muted">in ${sec(x.ms)}</span>` : dash}</td>`).join('')}<td>${fmt(c.reduce((a, x) => a + x.dmg, 0))}</td></tr>`; }).join('');
   const heads = PHASES.map(p => `<th title="${esc(p.tip)}">${p.label}</th>`).join('');
   return `<div class="card" id="phases"><h3 class="hrow">Damage by phase <span class="sp"></span>${rounds > 1 ? pick('phRound', 0, [[0, 'All'], ...Array.from({ length: rounds }, (_, i) => [i + 1, String(i + 1)])], 'Round') : ''}</h3>
-    <div class="tscroll"><table><thead><tr><th>Phase</th><th>Time</th><th>DMG</th><th title="Share of all damage">D%</th><th>DPS</th><th title="${esc(PASS_TIP)}">${T.passed}</th><th title="Hits on ${T.name} himself">Direct on ${T.name}</th><th title="${T.addsTip}">${T.adds}</th></tr></thead><tbody>${phases}</tbody></table></div>
+    <div class="tscroll"><table><thead><tr><th>Phase</th><th>Time</th><th>DMG</th><th title="Share of all damage">D%</th><th>DPS</th>${T.passed ? `<th title="${esc(PASS_TIP)}">${T.passed}</th>` : ''}${T.adds ? `<th title="Hits on ${T.name} himself">Direct on ${T.name}</th><th title="${T.addsTip}">${T.adds}</th>` : ''}</tr></thead><tbody>${phases}</tbody></table></div>
     <h3 style="margin-top:16px">By hero${sel ? ` <span class="muted">(round ${sel})</span>` : ''}</h3><div class="tscroll"><table><thead><tr><th>Hero</th>${heads}<th>Total</th></tr></thead><tbody>${heroes}</tbody></table></div>
     <h3 style="margin-top:16px">By round</h3><div class="tscroll"><table><thead><tr><th>Round <span class="muted">starts</span></th>${heads}<th>Total</th></tr></thead><tbody>${rd}</tbody></table></div>
     <p class="muted" style="margin:8px 0 0">${T.note}</p></div>`;
 }
 
 // ---------- buff timing against the phases ----------
-// For the hero that has the buffs: was each buff up in every hot phase (Velkazar groggy, Abyssal Nightmare), and when was it used? Buff times come from whoData (sampled twice a
+// For the hero that has the buffs: was each buff up in every hot phase (Velkazar groggy, Abyssal Nightmare, a knockdown), and when was it used? Buff times come from whoData (sampled twice a
 // second from plugin 0.1.26 on, else only seen at the hero's hits), the uses from the givers' skill casts.
 const PB_STATES = {
   full: ['Full', '#35683b', 'on for at least 90% of {phase}'], early: ['Too early', '#8f6322', 'ran out before {phase} was over, or shortly before it began'],
