@@ -167,7 +167,10 @@ export function needsRewrite(user: BalanceUser, target: TargetView) {
 	)
 }
 
-/** What to paste when implementing: the approved text plus the line that names the revision in a pull request. */
+/**
+ * What to paste when implementing or cherry-picking: the approved text plus the line that names the revision
+ * in a pull request.
+ */
 export function implementationText(targets: TargetView[]): string {
 	return targets
 		.map((target) => {

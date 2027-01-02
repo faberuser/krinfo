@@ -213,7 +213,7 @@ Search the board by name, text or author, and combine that with the type and sta
 In every stage, changes are grouped by the day they reached it, newest first.
 Dates and times are in the viewer's time zone, except when a fight was played, which is shown as the meter saved it.
 
-On the board, tick several changes to approve them, copy them to implement, say they work in test or mark them on a server in one
+On the board, tick several changes to approve them, copy them to implement or cherry-pick, say they work in test or mark them on a server in one
 go. Each change moves on its own, so the others can wait.
 
 **Copy link** on a change copies its address. Whoever opens it must sign in and be on the team, and lands on that page
